@@ -2382,7 +2382,8 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pausedWaiting, pausedByUserAt]);
 
-  const handleTimerComplete = () => {
+  /** continueNow: "이어서 풀기"로 끝내는지. 누르는 순간의 값을 넘긴다(상태는 다음 그림부터 바뀌어 늦다) */
+  const handleTimerComplete = (continueNow = continueMode) => {
     let elapsedSeconds = accumulatedSecondsRef.current;
     if (startTimeRef.current !== null) {
       const currentElapsed = Math.floor((Date.now() - startTimeRef.current) / 1000);
@@ -2422,7 +2423,15 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
       setInitialReadAmount(nextReadAmount);
       setSolvedPageCount(formatPageNumber(expectedReadAmount > 0 ? expectedReadAmount : 1));
     }
-    if (step === 'timer') {
+    if (step === 'timer' && continueNow) {
+      /*
+       * 12월 18일 "이어서를 눌러도 플래시카드가 나오게": 이어서 풀기는 여기서 학습을 끊고 저장하는 길이라
+       * 정리 측정으로 넘기지 않고 바로 암기 플래시카드로 간다(카드를 끝내면 학습량 입력).
+       */
+      setStudySeconds(elapsedSeconds);
+      setMinutes(getSessionTimes(elapsedSeconds, organizationSeconds).timeSpentMinutes);
+      setStep(sessionFlashQuestions.length > 0 ? 'flash' : 'pages');
+    } else if (step === 'timer') {
       setStudySeconds(elapsedSeconds);
       accumulatedSecondsRef.current = organizationSeconds;
       setSeconds(organizationSeconds);
@@ -3442,7 +3451,7 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
                 onDismiss={() => setDismissedPomodoroRound(studyPomodoroRound)} />
             )}
             {step === 'organize' ? <OrganizationTimer seconds={seconds} baseSeconds={studySeconds} running={isTimerRunning}
-              pauseAlert={pauseAlert} onToggle={toggleTimerByUser} onComplete={handleTimerComplete} /> : (
+              pauseAlert={pauseAlert} onToggle={toggleTimerByUser} onComplete={() => handleTimerComplete()} /> : (
             <div className="flex flex-wrap items-stretch gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
                 {/* 넓은 화면에서 한 줄에 놓되, 측정 묶음은 글보다 좁아지지 않는다(좁으면 진척도가 아래 줄로 내려간다: 1일 "이번 측정이 진척도에 가려짐") */}
                 <div data-testid="measurement-group" className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-slate-50 px-3 py-3 sm:gap-x-4 sm:px-4 lg:w-auto lg:flex-[2_0_auto] lg:flex-nowrap">
@@ -3496,10 +3505,10 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
               </button>
               {!activeReviewRun && (
                 // 14일: 일시정지 · 완료 옆의 "이어서 풀기": 완료처럼 저장하되 효율은 계산하지 않고, 다음에 이 과목을 이어서 푼다
-                <button type="button" data-testid="continue-later" onClick={() => { setContinueMode(true); handleTimerComplete(); }}
+                <button type="button" data-testid="continue-later" onClick={() => { setContinueMode(true); handleTimerComplete(true); }}
                   className="flex-1 rounded-xl bg-teal-600 px-3 py-3.5 text-sm font-black text-white shadow-sm transition-colors hover:bg-teal-700">이어서 풀기</button>
               )}
-              <button onClick={() => { setContinueMode(false); handleTimerComplete(); }} className="flex-1 rounded-xl bg-rose-500 px-3 py-3.5 text-sm font-black text-white shadow-sm transition-colors hover:bg-rose-600">완료</button>
+              <button onClick={() => { setContinueMode(false); handleTimerComplete(false); }} className="flex-1 rounded-xl bg-rose-500 px-3 py-3.5 text-sm font-black text-white shadow-sm transition-colors hover:bg-rose-600">완료</button>
             </div>
             </div>
             )}
@@ -3521,7 +3530,7 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
                 memo={reviewMemo || ''}
                 setMemos={noteSetMemos}
                 onDone={() => setStep('pages')}
-                onEditNote={() => { setIsTimerRunning(false); setStep('organize'); }}
+                onEditNote={() => { setIsTimerRunning(false); setStep(continueMode ? 'timer' : 'organize'); }}
               />
             </div>
           </div>

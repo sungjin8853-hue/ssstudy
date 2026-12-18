@@ -1864,6 +1864,11 @@ test('12월 18일: 학습 완료를 누르면 그 노트의 문제가 암기 플
   assert.ok(logger.includes("type Step = 'idle' | 'timer' | 'organize' | 'flash' | 'pages';"));
   assert.ok(logger.includes("setStep(sessionFlashQuestions.length > 0 ? 'flash' : 'pages');"), '문제가 없으면 바로 저장으로 간다');
   assert.ok(logger.includes("onDone={() => setStep('pages')}"), '플래시카드를 끝내야 학습량 입력으로 간다');
+  // 12월 18일 "이어서를 눌러도 플래시카드가 나오게": 이어서 풀기는 정리 측정을 거치지 않고 바로 카드로 간다
+  assert.ok(logger.includes("if (step === 'timer' && continueNow) {"), '이어서 풀기도 카드를 거친다');
+  assert.ok(logger.includes('const handleTimerComplete = (continueNow = continueMode) => {')
+    && logger.includes('handleTimerComplete(true);') && logger.includes('handleTimerComplete(false);'),
+    '누르는 순간의 값을 넘긴다(상태는 늦게 바뀐다)');
   assert.ok(logger.includes('const sessionFlashQuestions = useMemo(() => buildReviewQuestions(reviewMemo'), '방금 쓴 정리노트에서 카드를 만든다');
 });
 
