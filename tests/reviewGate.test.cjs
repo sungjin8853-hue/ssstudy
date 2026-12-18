@@ -1869,7 +1869,16 @@ test('12월 18일: 학습 완료를 누르면 그 노트의 문제가 암기 플
   assert.ok(logger.includes('const handleTimerComplete = (continueNow = continueMode) => {')
     && logger.includes('handleTimerComplete(true);') && logger.includes('handleTimerComplete(false);'),
     '누르는 순간의 값을 넘긴다(상태는 늦게 바뀐다)');
-  assert.ok(logger.includes('const sessionFlashQuestions = useMemo(() => buildReviewQuestions(reviewMemo'), '방금 쓴 정리노트에서 카드를 만든다');
+  // 버그(12월 18일): 노트지에 이어 붙은 같은 날 이전 기록의 노트는 카드로 만들지 않는다 — 새로 쓴 부분만
+  assert.ok(logger.includes("return parts.length > 0 ? splitNoteSheet(parts, reviewMemo || '').added : (reviewMemo || '');"), '방금 쓴 부분에서만 카드를 만든다');
+  assert.ok(logger.includes('const sessionFlashQuestions = useMemo(() => buildReviewQuestions(sessionFlashMemo).questions'));
+  const sheet = loadSource('utils/noteSheet.ts');
+  const carried = [{ logId: 'a', memo: '해:낮\n달:밤\n별:빛' }, { logId: 'b', memo: '봄:꽃\n여름:비' }];
+  const written = sheet.splitNoteSheet(carried, '해:낮\n달:밤\n별:빛\n\n봄:꽃\n여름:비\n사과:빨강').added;
+  assert.equal(written.trim(), '사과:빨강', '이어 붙은 노트는 빼고 새로 쓴 줄만 남는다');
+  assert.equal(questionsFor(written).length, questionsFor('사과:빨강').length, '카드는 새로 쓴 줄 몫만 나온다');
+  // 버그(12월 18일): 공부 측정으로 돌아가도 이미 끝난 뽀모도로 알람이 다시 울리지 않는다
+  assert.ok(logger.includes("    if (step !== 'timer') return;\n    if (studyPomodoroRound > studyPomodoroSeenRef.current) {"));
 });
 
 test('12월 18일: 테스트 중 연속 오답 횟수를 세어 FSRS-6에 겹쳐 반영한다(플래시카드 단계는 없앴다)', () => {

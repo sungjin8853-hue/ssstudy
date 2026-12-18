@@ -1616,6 +1616,9 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
       setDismissedPomodoroRound(0);
       return;
     }
+    // 버그(12월 18일): 정리 · 암기 카드 · 학습량 입력 단계에서는 회차가 0으로 셈해져 본 회차가 0으로 줄었고,
+    // 공부 측정으로 돌아가면(노트 고치기 · 측정으로 돌아가기) 이미 끝난 뽀모도로 알람이 다시 울렸다
+    if (step !== 'timer') return;
     if (studyPomodoroRound > studyPomodoroSeenRef.current) {
       studyPomodoroSeenRef.current = studyPomodoroRound;
       playPomodoroEndSound();
@@ -1814,7 +1817,13 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
    * 12월 18일 "학습을 완료 버튼을 누르면 … 노트 문제가 바로 암기 플래시 카드가 나오면 좋겠어(fsrs아님)":
    * 방금 쓴 정리노트에서 만든 문제들. 외우는 용도라 복습 일정은 건드리지 않는다.
    */
-  const sessionFlashQuestions = useMemo(() => buildReviewQuestions(reviewMemo || '').questions, [reviewMemo]);
+  // 버그(12월 18일): 노트지에는 같은 날 앞서 저장한 기록들의 노트(아직 복습에 넣지 않은 것)가 이어 붙는다 —
+  // 그 전체로 카드를 만들면 방금 쓴 한 줄에 카드가 수십 장 나왔다. 저장할 때처럼 새로 쓴 부분만 카드로 만든다
+  const sessionFlashMemo = useMemo(() => {
+    const parts = sheetPartsRef.current;
+    return parts.length > 0 ? splitNoteSheet(parts, reviewMemo || '').added : (reviewMemo || '');
+  }, [reviewMemo]);
+  const sessionFlashQuestions = useMemo(() => buildReviewQuestions(sessionFlashMemo).questions, [sessionFlashMemo]);
   const sessionCriterion = useMemo(() => createSessionMemoRecord(sessionMemo ?? '').classificationCriterion, [sessionMemo]);
 
   // `[집합]()` 창에서 값을 고치면: 지금 쓰는 노트지와, 이 과목의 다른 기록 노트에 같은 고침을 적용한다.
@@ -3527,7 +3536,7 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
               <MemoryFlashcards
                 questions={sessionFlashQuestions}
                 criterion={sessionCriterion}
-                memo={reviewMemo || ''}
+                memo={sessionFlashMemo}
                 setMemos={noteSetMemos}
                 onDone={() => setStep('pages')}
                 onEditNote={() => { setIsTimerRunning(false); setStep(continueMode ? 'timer' : 'organize'); }}
