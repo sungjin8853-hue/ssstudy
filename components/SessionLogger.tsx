@@ -18,13 +18,13 @@ import { BASIC_REVIEW_DETAIL_PREFIX, createRepeatedSubjectReview, getRepeatedRev
 import { endPageForSolved, pagesBetween, positionAfterSolved, splitByChapter } from '../utils/subjectChapters';
 import { chapterBoundedPomodoroMinutes, chapterPagesLeftFrom, createPageMeasurement, getAutoSolvedPageCount, getLogProgressPages, getMeasurementGoalEndPage, getMeasurementRemainingPages, getPomodoroPageTarget, getPomodoroProgress, getSessionTimes, isPomodoroGoalExceeded, PomodoroPlan } from '../utils/measurement';
 import { applyReviewGateOutcomes, getDueReviewGateRetries, getDueReviewGateQuestionKeys, getReviewGateQuestionKeys, getReviewGateRetryKeys, getReviewQuestionSchedules, parseReviewGateMemo, previewReviewCompletionIntervals, ReviewGateOutcome } from '../utils/reviewGate';
-import { REVIEW_MASK_INTERVAL_MS, applyFlashcardMarks, flashcardWrongDecks, calculateQuestionPerformance, getPracticeBatch, gradeReviewPractice, previewGradeIntervals, reconcileReviewPractice, startReviewPractice, ReviewPractice, ReviewGrade } from '../utils/reviewPractice';
+import { REVIEW_MASK_INTERVAL_MS, calculateQuestionPerformance, getPracticeBatch, gradeReviewPractice, previewGradeIntervals, reconcileReviewPractice, startReviewPractice, ReviewPractice, ReviewGrade } from '../utils/reviewPractice';
 import { ReviewQuestionTools } from './ReviewQuestionTools';
 import type { QuestionLineEdit } from './ReviewQuestionTools';
 import { planReviewRemoval, replaceMemoLine, REMOVE_REASON_LABELS } from '../utils/reviewRemoval';
 import type { RemovalCover, RemovalMemo, RemovalUpdate } from '../utils/reviewRemoval';
 import { readEditIntake } from '../utils/reviewEditIntake';
-import { convertLabel, foldConvertUnit, isConvertUnitKey, planConvertReview } from '../utils/abilityConvert';
+import { foldConvertUnit, isConvertUnitKey, planConvertReview } from '../utils/abilityConvert';
 import { planPairReview } from '../utils/pairReview';
 import { formatResponseSeconds, recommendReviewGrade } from '../utils/gradeRecommendation';
 import { basicReviewFeedbackOf, formatSpeed, gradeSubjectCard, mostCommonFirstGrade, pastSessions, previewSubjectIntervals, recommendSubjectGrade, speedPerHour, SUBJECT_GRADE_LABELS, SUBJECT_GRADES, summarizeSpeedFeedback } from '../utils/subjectFeedback';
@@ -42,6 +42,7 @@ import { aheadFinishPlan, buildAheadDays } from '../utils/aheadDay';
 import { startRest } from '../utils/restTimer';
 import { formatPageSpans, unsolvedPagesAfter } from '../utils/unsolvedPages';
 import { hasLogicMark, memoLineText } from '../utils/noteLogicMarks';
+import { MemoryFlashcards } from './MemoryFlashcards';
 import { NoteSetEditContext, NoteSetSourceContext, ReviewMemoEditor } from './ReviewMemoEditor';
 import type { NoteSetRewriter } from './ReviewMemoEditor';
 import { withSessionCriterion } from '../utils/noteSets';
@@ -53,9 +54,9 @@ import { PomodoroNotice } from './PomodoroNotice';
 import { PomodoroLength } from './PomodoroMinutesStepper';
 import { usePomodoroMinutes } from '../utils/pomodoroSetting';
 import { buildCompletedDetailRows, buildCompletedSubjectSummaries } from './TodaySummary';
-import { formatReviewInterval, ReviewPracticeScreen, ReviewRailItem } from './ReviewPracticeScreen';
+import { formatReviewInterval, ReviewPracticeScreen } from './ReviewPracticeScreen';
 import { compareReviewQuestionDifficulty } from '../utils/reviewDifficulty';
-import { REVIEW_QUESTION_KIND_LABELS } from '../utils/reviewQuestions';
+import { buildReviewQuestions } from '../utils/reviewQuestions';
 import type { NoteQuestion } from '../utils/reviewQuestions';
 import { carriedNoteLogs, isNoteInReview } from '../utils/noteUnits';
 import { mergeSheetParts, SheetPart, SheetUpdate, splitNoteSheet } from '../utils/noteSheet';
@@ -157,7 +158,7 @@ export const getRunQueueCellLead = (items: StudyRunQueueItem[], item: StudyRunQu
   return cell.reduce((best, other) => (runQueueCellRank(other) < runQueueCellRank(best) ? other : best), cell[0]);
 };
 
-type Step = 'idle' | 'timer' | 'organize' | 'pages';
+type Step = 'idle' | 'timer' | 'organize' | 'flash' | 'pages';
 
 const formatTime = (totalSeconds: number) => {
   const seconds = Math.max(0, Math.floor(totalSeconds));
@@ -1035,14 +1036,7 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
   const [gateRetest, setGateRetest] = useState<{ round: number; currentId: string | null; marks: Record<string, ReviewGrade> } | null>(null);
   const gateRetestOn = Boolean(gatePractice && gateRoundNumber > 1 && gateQuestionQueue.length > 0);
   const gateRetestState = gateRetestOn && gateRetest && gateRetest.round === gateRoundNumber ? gateRetest : null;
-  /**
-   * 21일 플래시카드 단계: 테스트를 전부 맞혀 끝났거나 "테스트 넘기고 플래시카드로"를 눌렀을 때.
-   * 이번 묶음의 문제를 카드로 넘기며 정답 · 오답을 체크한다(첫 테스트 오답은 미리 오답으로 체크돼 있다)
-   */
-  const [gateFlash, setGateFlash] = useState<{ deck: 'all' | 'first' | 'last'; ids: string[]; marks: Record<string, 'wrong' | 'right'>; currentId: string } | null>(null);
-  const [gateFlashDone, setGateFlashDone] = useState(false);
-  const gateCurrentId = gateFlash ? gateFlash.currentId
-    : gateRetestState?.currentId && gateQuestionQueue.includes(gateRetestState.currentId) ? gateRetestState.currentId : gateQuestionQueue[0];
+  const gateCurrentId = gateRetestState?.currentId && gateQuestionQueue.includes(gateRetestState.currentId) ? gateRetestState.currentId : gateQuestionQueue[0];
   const [resumeStudyTimerAfterReview, setResumeStudyTimerAfterReview] = useState(false);
   const [dismissedReviewSignature, setDismissedReviewSignature] = useState('');
   const [handledReviewLogIds, setHandledReviewLogIds] = useState<string[]>([]);
@@ -1650,29 +1644,13 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
     ]));
     // 한 번에 나오는 문제들의 순서는 기본이 랜덤이다(29일 요청). 중요한 묶음부터 나오는 것은 그대로
     setGatePractice(startReviewPractice(gateReviewQuestions, unlocked, Math.floor(Math.random() * 2 ** 31)));
-    setGateFlash(null);
-    setGateFlashDone(false);
   }, [gateReviewQuestionSignature, gateReviewQuestions, gatePractice, preSessionReviewLogs, preSessionReviewGroup?.isGateRetry]);
 
-  // 21일 "전부 다 맞힌 후 플래시 카드가 나왔으면": 테스트가 끝나면 플래시카드 단계로 한 번 넘어간다
-  useEffect(() => {
-    if (!gatePractice || !isGateReviewComplete || gateFlash || gateFlashDone || gateBatch.length === 0) return;
-    startGateFlash();
-  }, [gatePractice, isGateReviewComplete, gateFlash, gateFlashDone, gateBatch]);
+
 
   // 문제를 복습에서 빼거나 되돌려 문제 목록이 바뀌면 풀이 상태를 목록에 맞춘다
   useEffect(() => {
     setGatePractice(previous => (previous ? reconcileReviewPractice(previous, gateReviewQuestions) : previous));
-    /*
-     * 23일 버그: 플래시카드를 보는 중에 문제나 단위를 복습에서 빼면 그 카드가 사라져
-     * 문제 카드도 완료 화면도 없는 빈 화면이 됐다. 카드 묶음을 남은 문제에 맞추고, 다 없어지면 접는다.
-     */
-    setGateFlash(previous => {
-      if (!previous) return previous;
-      const ids = previous.ids.filter(id => gateReviewQuestions.some(question => question.id === id));
-      if (ids.length === 0) return null;
-      return { ...previous, ids, currentId: ids.includes(previous.currentId) ? previous.currentId : ids[0] };
-    });
   }, [gateReviewQuestionSignature]);
 
   // 빼기 안내는 잠시 뒤 저절로 사라진다(되돌리기는 그동안 누를 수 있다)
@@ -1831,6 +1809,13 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
     ),
     [logs, subjectId, reviewMemo, sessionMemo]
   );
+
+  /*
+   * 12월 18일 "학습을 완료 버튼을 누르면 … 노트 문제가 바로 암기 플래시 카드가 나오면 좋겠어(fsrs아님)":
+   * 방금 쓴 정리노트에서 만든 문제들. 외우는 용도라 복습 일정은 건드리지 않는다.
+   */
+  const sessionFlashQuestions = useMemo(() => buildReviewQuestions(reviewMemo || '').questions, [reviewMemo]);
+  const sessionCriterion = useMemo(() => createSessionMemoRecord(sessionMemo ?? '').classificationCriterion, [sessionMemo]);
 
   // `[집합]()` 창에서 값을 고치면: 지금 쓰는 노트지와, 이 과목의 다른 기록 노트에 같은 고침을 적용한다.
   // (노트지에 이어 붙은 기록들은 노트지에 이미 들어 있어 저장할 때 원래 기록으로 나뉘어 돌아간다.)
@@ -2115,60 +2100,6 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
    * 21일 "전부 다 맞힌 후 플래시 카드" · "테스트 넘기고 플래시카드로": 이번 묶음을 카드로 돌며 정답 · 오답을 체크한다.
    * 첫 테스트에서 틀린 문제는 오답으로 미리 체크돼 있다(그대로 두면 오답으로 반영된다).
    */
-  const startGateFlash = (from?: string) => {
-    if (!gatePractice || !gateBatch.length) return;
-    const ids = gateBatch.map(question => question.id);
-    // 첫 테스트에서 틀린 문제는 오답으로 미리 체크돼 있다(그대로 두면 오답으로 반영된다)
-    const marks = Object.fromEntries(
-      ids.filter(id => gatePractice.firstCorrect[id] === false).map(id => [id, 'wrong' as const])
-    ) as Record<string, 'wrong' | 'right'>;
-    /*
-     * 23일: 테스트를 넘겨 왔으면 보고 있던 문제부터 전체 묶음을 보고,
-     * 테스트가 끝나 왔으면 첫 오답 묶음(1회차에서 틀린 것들)을 본다. 틀린 것이 없으면 전체다.
-     */
-    const decks = flashcardWrongDecks(gatePractice, gateReviewQuestions);
-    if (from && ids.includes(from)) setGateFlash({ deck: 'all', ids, marks, currentId: from });
-    else if (decks) setGateFlash({ deck: 'first', ids: decks.first.ids, marks, currentId: decks.first.ids[0] });
-    else setGateFlash({ deck: 'all', ids, marks, currentId: ids[0] });
-    setGateRetest(null);
-    setIsGateAnswerRevealed(false);
-  };
-  /** 플래시카드에서 볼 묶음 바꾸기(첫 오답 · 마지막 오답 · 전체). 체크해 둔 정오답은 그대로 둔다 */
-  const selectGateFlashDeck = (deck: 'all' | 'first' | 'last') => {
-    if (!gatePractice) return;
-    const decks = flashcardWrongDecks(gatePractice, gateReviewQuestions);
-    const ids = deck === 'all' ? gateBatch.map(question => question.id) : decks?.[deck].ids ?? [];
-    if (!ids.length) return;
-    setGateFlash(previous => previous ? { ...previous, deck, ids, currentId: ids[0] } : previous);
-    setIsGateAnswerRevealed(false);
-  };
-  const moveGateFlash = (step: number) => {
-    setGateFlash(previous => {
-      if (!previous) return previous;
-      const at = Math.max(0, previous.ids.indexOf(previous.currentId));
-      const next = Math.min(previous.ids.length - 1, Math.max(0, at + step));
-      return { ...previous, currentId: previous.ids[next] };
-    });
-    setIsGateAnswerRevealed(false);
-  };
-  const markGateFlash = (right: boolean) => {
-    setGateFlash(previous => {
-      if (!previous) return previous;
-      const marks = { ...previous.marks, [previous.currentId]: right ? 'right' as const : 'wrong' as const };
-      // 체크하면 다음 카드로 넘어간다(마지막 카드면 그대로 머문다)
-      const at = Math.max(0, previous.ids.indexOf(previous.currentId));
-      return { ...previous, marks, currentId: previous.ids[Math.min(previous.ids.length - 1, at + 1)] };
-    });
-    setIsGateAnswerRevealed(false);
-  };
-  const finishGateFlash = () => {
-    const marks = gateFlash?.marks ?? {};
-    setGatePractice(previous => previous ? applyFlashcardMarks(previous, gateReviewQuestions, marks) : previous);
-    setGateFlash(null);
-    setGateFlashDone(true);
-    setIsGateAnswerRevealed(false);
-  };
-
   const handleGateReviewResult = (result: GateReviewResult) => {
     if (!currentGateQuestion || !isGateAnswerRevealed) return;
     setGatePractice(previous => previous ? gradeReviewPractice(previous, gateReviewQuestions, result) : previous);
@@ -2500,7 +2431,8 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
     } else {
       setOrganizationSeconds(elapsedSeconds);
       setMinutes(getSessionTimes(studySeconds, elapsedSeconds).timeSpentMinutes);
-      setStep('pages');
+      // 12월 18일: 완료를 누르면 그 노트의 문제를 암기 플래시카드로 한 바퀴 돈다 — 그것까지 끝내야 학습이 끝난다
+      setStep(sessionFlashQuestions.length > 0 ? 'flash' : 'pages');
     }
   };
 
@@ -2864,31 +2796,7 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
   const renderPreSessionReviewOverlay = () => {
     if (preSessionReviewLogs.length === 0) return null;
     const batch = gateBatch;
-    const kindOf = (question: GateReviewQuestion) => {
-      if (question.presentation?.convert) return convertLabel(question.presentation.convert);
-      const note = preSessionGateMemoItems.find(item => item.log.id === question.logId)?.parsed.questions.find(item => item.key === question.questionKey);
-      return note ? REVIEW_QUESTION_KIND_LABELS[note.kind] : '문제';
-    };
-    const rail: ReviewRailItem[] = batch.map((question, index) => {
-      const wrongCount = gatePractice?.wrongCounts[question.id] || 0;
-      const status: ReviewRailItem['status'] = gatePractice?.completed.includes(question.id) ? 'done'
-        : gateCurrentId === question.id ? 'now' : wrongCount > 0 ? 'wrong' : 'waiting';
-      return { id: question.id, label: `${index + 1}번 · ${kindOf(question)}`, status, wrongCount };
-    });
     const graded = batch.filter(question => gatePractice && question.id in gatePractice.firstCorrect);
-    /*
-     * 23일 "문제 묶음 이거 유형에 따라서 나눈 후 맞은 갯수 틀린갯수 각각 숫자로":
-     * 유형마다 문제 수와 첫 시도 맞음 · 오답을 센다(아직 풀지 않은 것은 어느 쪽에도 들어가지 않는다).
-     */
-    const kindCounts = batch.reduce((list, question) => {
-      const kind = kindOf(question);
-      const found = list.find(item => item.kind === kind) ?? (list.push({ kind, total: 0, ok: 0, bad: 0 }), list[list.length - 1]);
-      found.total += 1;
-      const first = gatePractice?.firstCorrect[question.id];
-      if (first === true) found.ok += 1;
-      else if (first === false) found.bad += 1;
-      return list;
-    }, [] as { kind: string; total: number; ok: number; bad: number }[]);
     const currentId = currentGateQuestion?.id || '';
     const coverOf = (question: GateReviewQuestion) => question.covered ?? [{ logId: question.logId, questionKey: question.questionKey }];
     const scheduleOf = (cover: { logId: string; questionKey: string }) => {
@@ -2988,38 +2896,7 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
         revealed={isGateAnswerRevealed}
         onReveal={handleGateReveal}
         onGrade={handleGateReviewResult}
-        flash={gateFlash && currentGateQuestion ? {
-          position: Math.max(0, gateFlash.ids.indexOf(gateFlash.currentId)) + 1,
-          total: gateFlash.ids.length,
-          marked: gateFlash.ids.filter(id => gateFlash.marks[id]).length,
-          mark: gateFlash.marks[gateFlash.currentId],
-          wrongMarked: gateFlash.ids.filter(id => gatePractice?.firstCorrect[id] === false).length,
-          decks: (() => {
-            const decks = gatePractice ? flashcardWrongDecks(gatePractice, gateReviewQuestions) : null;
-            const entries: Array<{ key: 'first' | 'last' | 'all'; label: string; count: number }> = [];
-            if (decks) {
-              entries.push({ key: 'first', label: '첫 오답', count: decks.first.ids.length });
-              // 한 회차만 틀렸으면 첫 오답과 마지막 오답이 같은 묶음이라 하나만 둔다
-              if (decks.last.round !== decks.first.round) entries.push({ key: 'last', label: '마지막 오답', count: decks.last.ids.length });
-            }
-            // 오답 묶음을 보고 있으면 전체로 돌아갈 수 있게 둔다
-            if (entries.length > 0 && gateFlash.deck !== 'all') entries.push({ key: 'all', label: '전체', count: gateBatch.length });
-            return entries.map(entry => ({
-              key: entry.key,
-              label: entry.label,
-              count: entry.count,
-              active: gateFlash.deck === entry.key,
-              onSelect: () => selectGateFlashDeck(entry.key)
-            }));
-          })(),
-          onPrev: () => moveGateFlash(-1),
-          onNext: () => moveGateFlash(1),
-          onHide: () => setIsGateAnswerRevealed(false),
-          onMark: markGateFlash,
-          onDone: finishGateFlash
-        } : undefined}
-        onSkipToFlash={() => startGateFlash(gateCurrentId)}
-        retest={gateRetestOn && !gateFlash && currentGateQuestion ? {
+        retest={gateRetestOn && currentGateQuestion ? {
           position: Math.max(0, gateQuestionQueue.indexOf(currentGateQuestion.id)) + 1,
           total: gateQuestionQueue.length,
           graded: gateQuestionQueue.filter(id => gateRetestState?.marks[id]).length,
@@ -3035,8 +2912,6 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
         recommendedGrade={recommendedGrade}
         responseLabel={isGateAnswerRevealed && gateRevealMs !== null && currentAttempts === 0 ? formatResponseSeconds(gateRevealMs) : undefined}
         cardRef={gateQuestionCardRef}
-        rail={rail}
-        kindCounts={kindCounts}
         firstTryCorrect={graded.filter(question => gatePractice?.firstCorrect[question.id]).length}
         firstTryTotal={graded.length}
         firstTryOk={Object.values(gatePractice?.firstCorrect || {}).filter(Boolean).length}
@@ -3093,7 +2968,7 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
               </section>;
             })() : undefined}
         finishLabel={finishLabel}
-        canFinish={isGateReviewComplete && !gateFlash}
+        canFinish={isGateReviewComplete}
         onFinish={finishPreSessionReview}
       />
     );
@@ -3630,6 +3505,25 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
             )}
 
             </aside>
+          </div>
+        )}
+
+        {step === 'flash' && (
+          <div className="flex flex-col items-center">
+            <div className="mb-4 flex w-full items-center justify-between gap-3">
+              <h3 className="text-2xl font-black text-slate-900">암기 확인</h3>
+              <span className="text-sm font-bold text-slate-500">{selectedSubject?.name}{readAmount ? ` · ${startPage}~${readAmount}${pageLabel}` : ''}</span>
+            </div>
+            <div className="w-full max-w-2xl">
+              <MemoryFlashcards
+                questions={sessionFlashQuestions}
+                criterion={sessionCriterion}
+                memo={reviewMemo || ''}
+                setMemos={noteSetMemos}
+                onDone={() => setStep('pages')}
+                onEditNote={() => { setIsTimerRunning(false); setStep('organize'); }}
+              />
+            </div>
           </div>
         )}
 

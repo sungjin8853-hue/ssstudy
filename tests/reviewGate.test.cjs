@@ -1768,8 +1768,9 @@ test('23일: 재시험도 난도 4개로 매기고, 난도 버튼은 없애고, 
   const logger = require('fs').readFileSync(require('path').join(__dirname, '..', 'components', 'SessionLogger.tsx'), 'utf8');
   // 재시험: 1회차와 같은 난도 4개를 쓰고(GradeButtons), 정답 · 오답 표시는 플래시카드에만 남는다
   assert.ok(screen.includes('<GradeButtons onGrade={retest.onGrade}'), '재시험도 난도 4개로 매긴다');
-  assert.ok(!/RetestControls[\s\S]{0,800}data-retest-mark/.test(screen), '재시험에는 정답 · 오답 표시가 없다');
-  assert.ok(/FlashControls[\s\S]*?data-retest-mark="right"[\s\S]*?flash-done/.test(screen), '플래시카드는 정답 · 오답 체크다');
+  // 12월 18일: 복습 문제 풀기의 플래시카드 단계를 없앴다(문제풀이만 남는다)
+  assert.ok(!screen.includes('data-retest-mark') && !screen.includes('flash-done') && !screen.includes('skip-to-flash'));
+  assert.ok(!logger.includes('gateFlash') && !logger.includes('applyFlashcardMarks'));
   assert.ok(logger.includes('next = gradeReviewPractice(next, gateReviewQuestions, marks[id]);'), '매긴 난도를 그대로 반영한다');
   assert.ok(logger.includes("marks: Record<string, ReviewGrade>"), '재시험이 모으는 것은 난도다');
   // 난도(단계) 버튼은 없다
@@ -1825,29 +1826,9 @@ test('23일: 문제 묶음을 유형으로 나눠 맞음 · 오답을 숫자로 
   const screen = read('ReviewPracticeScreen.tsx');
   const logger = read('SessionLogger.tsx');
   const tools = read('ReviewQuestionTools.tsx');
-  // 유형별 맞음 · 오답 숫자
-  assert.ok(screen.includes('data-testid="kind-counts"') && screen.includes('맞음 {item.ok}') && screen.includes('오답 {item.bad}'));
-  assert.ok(logger.includes('const kindCounts = batch.reduce(') && logger.includes('kindCounts={kindCounts}'), '유형은 레일과 같은 이름을 쓴다(kindOf)');
-  assert.ok(logger.includes("if (first === true) found.ok += 1;") && logger.includes("else if (first === false) found.bad += 1;"),
-    '첫 시도로 세고, 아직 풀지 않은 문제는 어느 쪽에도 넣지 않는다');
-  // 유형이 여럿이면 줄도 여럿이다
-  const React = require('react');
-  const { renderToStaticMarkup } = require('react-dom/server');
-  const { ReviewPracticeScreen } = loadSource('components/ReviewPracticeScreen.tsx');
-  const html = renderToStaticMarkup(React.createElement(ReviewPracticeScreen, {
-    subjectName: '국어', rangeLabel: '1~10', elapsedLabel: '00:00', countdownLabel: null, revealed: false,
-    onReveal() {}, onGrade() {}, onClose() {}, onTogglePause() {}, isRunning: true, canPause: true,
-    level: 1, round: 1, roundSize: 2, queueLength: 2, hasQuestions: true, isComplete: false,
-    question: React.createElement('p', null, '문제'), questionRange: '1~10', hasCurrentQuestion: true,
-    wrongIntervalLabel: '2시간', correctIntervalLabel: '1일', pauseLabel: '멈춤',
-    rail: [{ id: 'a', label: '1번 · 기본 관계', status: 'now', wrongCount: 0 }],
-    kindCounts: [{ kind: '기본 관계', total: 3, ok: 2, bad: 1 }, { kind: '역방향', total: 2, ok: 0, bad: 2 }],
-    firstTryCorrect: 2, firstTryTotal: 3, completion: null, firstTryOk: 2, firstTryBad: 3,
-    finishLabel: '남은 문제 2', canFinish: false, onFinish() {}
-  }));
-  assert.ok(html.includes('data-kind="기본 관계"') && html.includes('data-kind="역방향"'), '유형마다 한 줄이다');
-  assert.ok(/data-kind="기본 관계"[\s\S]*?맞음 2[\s\S]*?오답 1/.test(html) && /data-kind="역방향"[\s\S]*?맞음 0[\s\S]*?오답 2/.test(html),
-    '유형마다 맞은 개수 · 틀린 개수를 숫자로 보인다');
+  // 12월 18일: 문제 옆 유형 · 갯수 표와 문제 목록을 없앴다
+  assert.ok(!screen.includes('data-testid="kind-counts"') && !screen.includes('이번 문제 묶음'));
+  assert.ok(!logger.includes('const kindCounts = batch.reduce(') && !logger.includes('ReviewRailItem'));
   // 앞부분 축약 단추는 복습 문제 화면에서 없애고, 복습에서 빼기로 그 단위를 뺀다
   assert.ok(!screen.includes('앞부분 축약') && !screen.includes('onCondenseFirst'));
   assert.ok(tools.includes('data-testid="remove-unit"') && tools.includes('이 단위를 빼요'));
@@ -1855,93 +1836,53 @@ test('23일: 문제 묶음을 유형으로 나눠 맞음 · 오답을 숫자로 
   assert.ok(logger.includes('const condensePreSessionReview = (logId?: string) => {'), '뺄 단위를 고를 수 있다');
   assert.ok(logger.includes('onRemoveUnit={preSessionGateMemoItems.length > 1 ? () => condensePreSessionReview(currentGateQuestion.logId) : undefined}'),
     '문제가 있는 단위가 하나뿐이면 단위 빼기를 주지 않는다(그 복습이 비어 버린다)');
-  // 23일 버그: 플래시카드를 보는 중에 문제나 단위를 빼도 빈 화면이 되지 않는다
-  assert.ok(logger.includes('const ids = previous.ids.filter(id => gateReviewQuestions.some(question => question.id === id));'),
-    '카드 묶음을 남은 문제에 맞춘다');
   assert.ok(logger.includes('// 문제 목록이 바뀌면 풀이를 목록에 맞추는 효과가 있으므로 여기서는 비우지 않는다'),
     '단위를 빼도 남은 단위에서 이미 푼 결과가 남는다');
 });
 
-test('23일: 플래시카드의 첫 오답 · 마지막 오답은 카드 순서가 아니라 반복된 오답의 회차다', () => {
-  const catalog = [1, 2, 3, 4].map(i => ({ id: String(i), logId: 'a', level: 1, priority: 1 }));
-  let state = practice.startReviewPractice(catalog);
-  // 1회차: 2 · 4를 틀린다
-  while (state.queue.length && state.round === 1) {
-    state = practice.gradeReviewPractice(state, catalog, ['2', '4'].includes(state.queue[0]) ? 'again' : 'good');
-  }
-  // 2회차: 4만 또 틀린다 → 3회차
-  while (state.queue.length && state.round === 2) {
-    state = practice.gradeReviewPractice(state, catalog, state.queue[0] === '4' ? 'again' : 'good');
-  }
-  assert.deepEqual(state.wrongByRound, { 1: ['2', '4'], 2: ['4'] });
-  const decks = practice.flashcardWrongDecks(state, catalog);
-  assert.deepEqual(decks.first, { round: 1, ids: ['2', '4'] }, '첫 오답 = 1회차에서 틀린 것들');
-  assert.deepEqual(decks.last, { round: 2, ids: ['4'] }, '마지막 오답 = 마지막으로 틀린 회차의 것들');
-  // 한 회차만 틀렸으면 첫 오답과 마지막 오답이 같은 묶음이다
-  let once = practice.startReviewPractice(catalog);
-  while (once.queue.length && once.round === 1) {
-    once = practice.gradeReviewPractice(once, catalog, once.queue[0] === '3' ? 'again' : 'good');
-  }
-  const single = practice.flashcardWrongDecks(once, catalog);
-  assert.deepEqual([single.first.round, single.last.round], [1, 1]);
-  assert.deepEqual(single.first.ids, ['3']);
-  // 틀린 것이 없으면 고를 오답 묶음이 없다(전체를 본다)
-  let clean = practice.startReviewPractice(catalog);
-  while (clean.queue.length) clean = practice.gradeReviewPractice(clean, catalog, 'good');
-  assert.equal(practice.flashcardWrongDecks(clean, catalog), null);
-  // 플래시카드 표시는 회차 오답으로 세지 않는다(테스트 회차만 센다)
-  const after = practice.applyFlashcardMarks(state, catalog, { 1: 'wrong' });
-  assert.deepEqual(after.wrongByRound, { 1: ['2', '4'], 2: ['4'] });
+test('12월 18일: 학습 완료를 누르면 그 노트의 문제가 암기 플래시카드로 나오고, 끝내야 학습이 끝난다', () => {
+  const React = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { MemoryFlashcards } = loadSource('components/MemoryFlashcards.tsx');
+  const questions = questionsFor('사과:빨강\n바나나:노랑');
+  assert.ok(questions.length >= 2);
+  const html = renderToStaticMarkup(React.createElement(MemoryFlashcards, {
+    questions, criterion: null, memo: '사과:빨강\n바나나:노랑', onDone() {}, onEditNote() {}
+  }));
+  // 첫 카드와 진행, 그리고 아직 못 끝내는 끝내기 단추
+  assert.ok(html.includes('data-testid="memory-flashcards"') && html.includes('암기 플래시카드'));
+  assert.ok(html.includes(`1 / ${questions.length}`), '몇 번째 카드인지 보인다');
+  assert.ok(html.includes('정답 확인') && html.includes('머릿속으로 먼저 떠올려 보세요'));
+  assert.ok(/data-testid="flash-done"[^>]*disabled/.test(html), '카드를 다 보기 전에는 학습을 끝낼 수 없다');
+  assert.ok(html.includes(`카드 ${questions.length}장을 더 봐야 끝나요`));
+  // 외우는 용도다: 정오답을 매기지도, 복습 일정을 건드리지도 않는다(FSRS 아님)
+  const source = require('fs').readFileSync(require('path').join(__dirname, '..', 'components', 'MemoryFlashcards.tsx'), 'utf8');
+  assert.ok(!/from '\.\.\/utils\/(fsrs|reviewPractice|reviewGate)'/.test(source), 'FSRS · 복습 일정과 이어 붙지 않는다');
+  assert.ok(!source.includes('data-grade') && !source.includes('onGrade') && !source.includes('data-retest-mark'), '정오답을 매기지 않는다');
+  // 측정 흐름: 정리 완료 → 암기 플래시카드 → 학습량 입력
+  const logger = require('fs').readFileSync(require('path').join(__dirname, '..', 'components', 'SessionLogger.tsx'), 'utf8');
+  assert.ok(logger.includes("type Step = 'idle' | 'timer' | 'organize' | 'flash' | 'pages';"));
+  assert.ok(logger.includes("setStep(sessionFlashQuestions.length > 0 ? 'flash' : 'pages');"), '문제가 없으면 바로 저장으로 간다');
+  assert.ok(logger.includes("onDone={() => setStep('pages')}"), '플래시카드를 끝내야 학습량 입력으로 간다');
+  assert.ok(logger.includes('const sessionFlashQuestions = useMemo(() => buildReviewQuestions(reviewMemo'), '방금 쓴 정리노트에서 카드를 만든다');
 });
 
-test('21일 플래시카드: 표시한 정오답만 반영하고 다음 회차를 열지 않으며, 연속 오답 횟수를 센다', () => {
-  const catalog = [1, 2, 3, 4].map(i => ({ id: String(i), logId: 'a', level: 1, priority: 1 }));
-  let state = practice.startReviewPractice(catalog);
-  // 테스트에서 1·3은 맞히고 2·4는 틀린다(2회차가 열린다)
-  while (state.queue.length && state.round === 1) {
-    state = practice.gradeReviewPractice(state, catalog, ['2', '4'].includes(state.queue[0]) ? 'again' : 'good');
-  }
-  assert.equal(state.round, 2);
-  assert.deepEqual(Object.entries(state.firstCorrect).filter(([, ok]) => !ok).map(([id]) => id).sort(), ['2', '4']);
-
-  // "테스트 넘기고 플래시카드로": 첫 테스트 오답(2·4)은 오답으로 미리 체크돼 있다
-  const preset = Object.fromEntries(catalog.map(q => q.id).filter(id => state.firstCorrect[id] === false).map(id => [id, 'wrong']));
-  assert.deepEqual(preset, { 2: 'wrong', 4: 'wrong' });
-
-  // 2는 정답으로 고쳐 체크하고, 4는 오답 그대로 두고, 1은 정답으로 체크한다(3은 체크하지 않는다)
-  const after = practice.applyFlashcardMarks(state, catalog, { ...preset, 2: 'right', 1: 'right' });
-  assert.deepEqual(after.queue, [], '플래시카드가 끝나면 다음 회차를 열지 않는다');
-  assert.deepEqual(after.roundWrong, []);
-  assert.deepEqual(after.grades['2'], ['again', 'good'], '테스트 등급 뒤에 플래시카드 표시가 이어 쌓인다');
-  assert.deepEqual(after.grades['4'], ['again', 'again']);
-  assert.deepEqual(after.grades['1'], ['good', 'good']);
-  assert.deepEqual(after.grades['3'], ['good'], '체크하지 않은 문제는 그대로다');
-  assert.equal(after.wrongCounts['4'], 2);
-  assert.equal(after.firstCorrect['1'], true, '첫 시도 결과는 플래시카드가 덮어쓰지 않는다');
-  assert.equal(after.firstCorrect['4'], false);
-  assert.ok(['1', '2', '3', '4'].every(id => after.completed.includes(id)), '플래시카드까지 끝나면 이번 묶음은 끝이다');
-
+test('12월 18일: 테스트 중 연속 오답 횟수를 세어 FSRS-6에 겹쳐 반영한다(플래시카드 단계는 없앴다)', () => {
   // 연속 오답 횟수: 등급 줄에서 'again'이 잇따른 가장 긴 길이
   assert.equal(practice.wrongStreakOf(['good', 'good']), 0);
   assert.equal(practice.wrongStreakOf(['again', 'good', 'again']), 1);
   assert.equal(practice.wrongStreakOf(['again', 'again', 'good']), 2);
   assert.equal(practice.wrongStreakOf(['again', 'good', 'again', 'again', 'again']), 3);
-  const performance = practice.calculateQuestionPerformance(undefined, 3, 4, { grades: ['again', 'again', 'again', 'good'], nowMs: Date.UTC(2026, 10, 21, 5) });
+  const nowMs = Date.UTC(2026, 10, 21, 5);
+  const performance = practice.calculateQuestionPerformance(undefined, 3, 4, { grades: ['again', 'again', 'again', 'good'], nowMs });
   assert.equal(performance.wrongStreak, 3);
-  // 연속 오답은 FSRS-6에 오답마다 겹쳐 반영된다: 많이 틀릴수록 간격이 짧아진다
-  const once = practice.calculateQuestionPerformance(undefined, 1, 2, { grades: ['again', 'good'], nowMs: Date.UTC(2026, 10, 21, 5) });
+  // 많이 틀릴수록 간격이 짧아진다(FSRS-6의 같은 날 공식이 오답마다 겹친다)
+  const once = practice.calculateQuestionPerformance(undefined, 1, 2, { grades: ['again', 'good'], nowMs });
   assert.ok(performance.intervalMs < once.intervalMs);
-  assert.equal(practice.calculateQuestionPerformance(undefined, 0, 1, { grades: ['good'], nowMs: Date.UTC(2026, 10, 21, 5) }).wrongStreak, undefined);
-
-  // 21일: 어느 카드를 가장 먼저 보여 주는가 — 테스트를 넘겨 왔으면 보고 있던 문제, 테스트가 끝나 왔으면 첫 오답. 오답 가기는 첫 · 마지막만
-  const logger = require('fs').readFileSync(require('path').join(__dirname, '..', 'components', 'SessionLogger.tsx'), 'utf8');
-  assert.ok(logger.includes("if (from && ids.includes(from)) setGateFlash({ deck: 'all', ids, marks, currentId: from });"), '넘겨 온 문제부터 본다');
-  assert.ok(logger.includes("else if (decks) setGateFlash({ deck: 'first', ids: decks.first.ids, marks, currentId: decks.first.ids[0] });"), '테스트가 끝나 오면 첫 오답 묶음부터 본다');
-  assert.ok(logger.includes('onSkipToFlash={() => startGateFlash(gateCurrentId)}'), '"테스트 넘기고 플래시카드로"는 보고 있던 문제를 넘긴다');
-  assert.ok(logger.includes("entries.push({ key: 'first', label: '첫 오답', count: decks.first.ids.length });"), '첫 오답 묶음을 고를 수 있다');
-  assert.ok(logger.includes("if (decks.last.round !== decks.first.round) entries.push({ key: 'last', label: '마지막 오답'"), '마지막 오답은 회차가 다를 때만 따로 둔다');
-  const screen = require('fs').readFileSync(require('path').join(__dirname, '..', 'components', 'ReviewPracticeScreen.tsx'), 'utf8');
-  assert.ok(screen.includes('data-testid="flash-done"') && screen.includes('data-testid="flash-decks"'), '플래시카드에는 끝내기와 묶음 고르기가 있다');
+  assert.equal(practice.calculateQuestionPerformance(undefined, 0, 1, { grades: ['good'], nowMs }).wrongStreak, undefined);
+  // 플래시카드 단계용 함수는 없앴다
+  assert.equal(practice.applyFlashcardMarks, undefined);
+  assert.equal(practice.flashcardWrongDecks, undefined);
 });
 
 test('practice completes 1,2,3,4 before retrying only 2,4 and then only 4', () => {
@@ -3100,7 +3041,8 @@ test('the pomodoro length sits at the far left of the measurement bar and can on
 test('the review screen no longer says harder questions open automatically at 80%', () => {
   const screen = fs.readFileSync(path.resolve(__dirname, '..', 'components/ReviewPracticeScreen.tsx'), 'utf8');
   assert.ok(!screen.includes('더 어려운 문제가 열려요') && !screen.includes('left-[80%]'));
-  assert.ok(screen.includes('첫 시도 정답률'), 'the first-try accuracy itself stays');
+  // 12월 18일: 문제 옆 패널을 없앴다 — 첫 시도 결과는 완료 화면에만 남는다
+  assert.ok(!screen.includes('첫 시도 정답률') && screen.includes('첫 시도 정답'));
 });
 
 test('pomodoro remaining pages decrease as pages are solved', () => {
@@ -4049,7 +3991,8 @@ test('the basic review screen lists questions by number and type only and previe
     finishLabel: '남은 문제 2', canFinish: false, onFinish() {}
   };
   const asking = renderToStaticMarkup(React.createElement(ReviewPracticeScreen, base));
-  assert.ok(asking.includes('1번 · 기본 관계') && asking.includes('2번 · 역방향'));
+  // 12월 18일 "문제 옆 일렬로 쭉 나열된 문제 유형이랑 문제 갯수 같은 것도 다 없애고 문제만 남겨"
+  assert.ok(!asking.includes('1번 · 기본 관계') && !asking.includes('이번 문제 묶음') && !asking.includes('<aside'));
   assert.equal((asking.match(/문제전용문장/g) || []).length, 1);
   assert.ok(asking.includes('정답 확인') && asking.includes('머릿속으로 먼저 떠올려 보세요'));
   assert.ok(!asking.includes('다음 복습 1일 뒤') && asking.includes('disabled=""'));
@@ -4059,7 +4002,7 @@ test('the basic review screen lists questions by number and type only and previe
   const done = renderToStaticMarkup(React.createElement(ReviewPracticeScreen, { ...base, isComplete: true, canFinish: true, finishLabel: '복습 완료',
     firstTryCorrect: 4, firstTryTotal: 5, firstTryOk: 4, firstTryBad: 1, completion: React.createElement('div', null, '완료노트') }));
   assert.ok(done.includes('복습 문제 완료') && done.includes('extra-review-note') && done.includes('첫 시도 정답 4') && done.includes('오답 1') && done.includes('완료노트'));
-  assert.ok(done.includes('4 / 5 · 80%') && !done.includes('문제전용문장'));
+  assert.ok(!done.includes('4 / 5 · 80%') && !done.includes('문제전용문장'), '12월 18일: 옆 패널의 정답률 막대는 없앴다');
 });
 
 test('tutorials walk through every step and open from a help button', () => {
@@ -8624,9 +8567,9 @@ test('the style choice sits in both practice screens and the progress panel move
   const html = renderToStaticMarkup(React.createElement(ReviewPracticeScreen, base));
   // 23일: 난도 버튼은 없앴다(단계로 막지 않는다)
   assert.ok(html.includes('data-testid="review-style"') && !html.includes('data-testid="practice-level"'));
-  const aside = html.match(/<aside[^>]*>/)[0];
-  assert.ok(aside.includes('lg:order-first') && aside.includes('order-last'), '넓은 화면에서는 문제 카드의 왼쪽, 좁은 화면에서는 카드 아래');
-  assert.ok(html.includes('이번 문제 묶음') && html.includes('첫 시도 정답률') && html.indexOf('<aside') > html.indexOf('문제전용문장'), '패널은 그대로 안에 있고 보이는 자리만 옮긴다');
+  // 12월 18일: 문제 옆 패널(문제 목록 · 유형 · 정답률)을 없앴다
+  assert.equal(html.match(/<aside[^>]*>/), null);
+  assert.ok(!html.includes('이번 문제 묶음') && !html.includes('첫 시도 정답률'));
   assert.ok(!renderToStaticMarkup(React.createElement(ReviewPracticeScreen, { ...base, hasQuestions: false })).includes('data-testid="review-style"'));
   const source = require('fs').readFileSync(require('path').join(__dirname, '..', 'components', 'NotePractice.tsx'), 'utf8');
   assert.ok(source.includes('<ReviewStyleSelector />'), 'the same choice is made in the note practice screen');
@@ -12741,7 +12684,8 @@ test('17일 fix-140: review intake moves to the amount input — 복습에 넣�
   assert.ok(app.includes("if (intake?.kind === 'register' && waits && !subject?.autoReviewRegister) return registerAllPendingNow(saved, incoming.subjectId, Date.now(), intake.grade);"));
   // 오답 재시험: 2회차부터 오답 · 정답 두 버튼, 정답 다시 가리기, 앞뒤 이동
   const screen = read('components/ReviewPracticeScreen.tsx');
-  assert.ok(screen.includes('data-retest-mark="wrong"') && screen.includes('data-retest-mark="right"') && screen.includes('정답 다시 가리기') && screen.includes('◀ 이전') && screen.includes('다음 ▶'));
+  // 12월 18일: 플래시카드 단계를 없애면서 정답 · 오답 표시도 빠졌다 — 재시험은 난도 4개로 매긴다
+  assert.ok(!screen.includes('data-retest-mark') && screen.includes('정답 다시 가리기') && screen.includes('◀ 이전') && screen.includes('다음 ▶'));
   assert.ok(logger.includes('const gateRetestOn = Boolean(gatePractice && gateRoundNumber > 1 && gateQuestionQueue.length > 0);'));
   // 단위 없는 과목: 노트 번째로
   const { numberedNotes } = loadSource('utils/notePractice.ts');

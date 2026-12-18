@@ -6,13 +6,6 @@ import { ReviewStyleSelector } from './ReviewStyleSelector';
 
 /** 기본 복습(정리노트 문제 풀이) 화면. 상태는 SessionLogger가 갖고, 여기서는 받은 값을 보여주기만 한다. */
 
-export interface ReviewRailItem {
-  id: string;
-  /** "3번 · 역방향" — 문제 내용은 힌트가 되므로 번호와 유형만 보여준다. */
-  label: string;
-  status: 'now' | 'waiting' | 'wrong' | 'done';
-  wrongCount: number;
-}
 
 export const formatReviewInterval = (ms: number) => {
   const hours = ms / 3600000;
@@ -73,28 +66,6 @@ interface Props {
     onHide: () => void;
     onGrade: (grade: ReviewGrade) => void;
   };
-  /**
-   * 21일 플래시카드 단계: 테스트를 다 맞혔거나 "테스트 넘기고 플래시카드로"를 눌렀을 때.
-   * 카드처럼 앞뒤로 오가며 정답을 다시 가릴 수 있고, 카드마다 정답 · 오답을 체크한다(첫 테스트 오답은 미리 오답으로 체크돼 있다).
-   * 재시험과 달리 다 체크해도 저절로 넘어가지 않고, 아래 버튼으로 끝낸다.
-   */
-  flash?: {
-    position: number;
-    total: number;
-    marked: number;
-    mark?: 'wrong' | 'right';
-    /* 플래시카드만 정답 · 오답 체크다(테스트는 난도 4개) */
-    wrongMarked: number;
-    /** 23일: 볼 묶음 고르기 — 첫 오답(1회차에서 틀린 것들) · 마지막 오답(마지막으로 틀린 회차) · 전체 */
-    decks: { key: string; label: string; count: number; active: boolean; onSelect: () => void }[];
-    onPrev: () => void;
-    onNext: () => void;
-    onHide: () => void;
-    onMark: (right: boolean) => void;
-    onDone: () => void;
-  };
-  /** 테스트를 넘기고 플래시카드로 가는 버튼(테스트 중에만 보인다) */
-  onSkipToFlash?: () => void;
   wrongIntervalLabel: string;
   correctIntervalLabel: string;
   /** 평가마다 다음 복습까지의 간격(FSRS-6). 없으면 wrong/correctIntervalLabel을 쓴다. */
@@ -104,9 +75,6 @@ interface Props {
   /** 정답을 확인하기까지 걸린 시간 글 */
   responseLabel?: string;
   cardRef?: React.Ref<HTMLDivElement>;
-  rail: ReviewRailItem[];
-  /** 23일: 이번 문제 묶음을 유형에 따라 나눈 수 — 유형마다 맞은 개수 · 틀린 개수(첫 시도 기준) */
-  kindCounts?: { kind: string; total: number; ok: number; bad: number }[];
   firstTryCorrect: number;
   firstTryTotal: number;
   /** 복습이 끝난 뒤 보여 줄 정리노트 */
@@ -129,13 +97,6 @@ const GRADE_BUTTONS: { grade: ReviewGrade; title: string; className: string }[] 
 ];
 
 const GRADE_TITLES: Record<ReviewGrade, string> = Object.fromEntries(GRADE_BUTTONS.map(button => [button.grade, button.title])) as Record<ReviewGrade, string>;
-
-const RAIL_CHIP: Record<ReviewRailItem['status'], string> = {
-  now: 'bg-amber-700 text-white',
-  waiting: 'bg-slate-200 text-slate-800',
-  wrong: 'bg-rose-100 text-rose-900',
-  done: 'bg-green-100 text-green-900'
-};
 
 /** 난도 4개(오답 · 어렵게 맞음 · 맞음 · 쉽게 맞음). 1회차와 2회차 이후 재시험이 같은 것을 쓴다 */
 const GradeButtons: React.FC<{
@@ -207,51 +168,7 @@ const RetestControls: React.FC<{
   </div>
 );
 
-/**
- * 플래시카드 단계 조작: 테스트와 달리 정답 · 오답만 체크하고, 다 체크해도 저절로 넘어가지 않는다.
- * 테스트(난도 4개)와 한눈에 갈라 보이도록 남색으로 둔다.
- */
-const FlashControls: React.FC<{ flash: NonNullable<Props['flash']>; revealed: boolean; onReveal: () => void }> = ({ flash, revealed, onReveal }) => (
-  <div data-testid="flash-controls" className="flex shrink-0 flex-col gap-3 rounded-2xl border-2 border-indigo-200 bg-indigo-50/70 p-3">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <span className="rounded-full bg-indigo-600 px-3 py-1 text-[13px] font-black text-white">플래시카드</span>
-      {flash.decks.length > 1 && (
-        <div data-testid="flash-decks" className="flex flex-wrap items-center gap-2">
-          {flash.decks.map(deck => (
-            <button key={deck.key} type="button" data-flash-deck={deck.key} aria-pressed={deck.active} onClick={deck.onSelect}
-              className={`h-10 rounded-xl border-2 px-3.5 text-[13px] font-black ${deck.active ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-indigo-200 bg-white text-indigo-800 hover:bg-indigo-50'}`}>
-              {deck.label} {deck.count}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-    <CardNav prefix="retest" position={flash.position} total={flash.total} onPrev={flash.onPrev} onNext={flash.onNext} tone="indigo"
-      note={`체크 ${flash.marked}/${flash.total}${flash.mark ? ` · 이 문제 ${flash.mark === 'right' ? '정답' : '오답'}` : ''}`} />
-    {!revealed ? (
-      <button type="button" onClick={onReveal}
-        className="h-[68px] rounded-2xl bg-indigo-700 text-xl font-black text-white shadow-[0_4px_0_#312E81] hover:bg-indigo-800">정답 확인</button>
-    ) : (
-      <>
-        <div className="grid grid-cols-2 gap-3">
-          <button type="button" data-retest-mark="wrong" aria-pressed={flash.mark === 'wrong'} onClick={() => flash.onMark(false)}
-            className={`h-20 rounded-2xl border-2 text-[22px] font-black ${flash.mark === 'wrong' ? 'border-rose-600 bg-rose-200 text-rose-950 ring-4 ring-rose-300' : 'border-rose-300 bg-rose-100 text-rose-900'}`}>오답</button>
-          <button type="button" data-retest-mark="right" aria-pressed={flash.mark === 'right'} onClick={() => flash.onMark(true)}
-            className={`h-20 rounded-2xl border-2 text-[22px] font-black ${flash.mark === 'right' ? 'border-green-600 bg-green-200 text-green-950 ring-4 ring-green-300' : 'border-green-400 bg-green-100 text-green-900'}`}>정답</button>
-        </div>
-        <button type="button" data-testid="retest-hide" onClick={flash.onHide}
-          className="h-11 rounded-xl border-2 border-slate-300 bg-white text-sm font-black text-slate-700 hover:bg-slate-50">정답 다시 가리기</button>
-      </>
-    )}
-    <button type="button" data-testid="flash-done" onClick={flash.onDone}
-      className="h-14 rounded-2xl bg-indigo-600 text-[17px] font-black text-white shadow-[0_4px_0_#3730A3] hover:bg-indigo-700">
-      플래시카드 끝내기{flash.marked > 0 ? ` · 체크 ${flash.marked}/${flash.total}` : ''}
-    </button>
-  </div>
-);
-
 export const ReviewPracticeScreen: React.FC<Props> = props => {
-  const rate = props.firstTryTotal > 0 ? Math.round(props.firstTryCorrect / props.firstTryTotal * 100) : 0;
   const rounds = Array.from({ length: Math.max(1, props.round) }, (_, index) => index + 1);
   return (
     <div role="dialog" aria-modal="true" aria-label="기본 복습" className="fixed inset-0 z-[9999] flex flex-col overflow-y-auto bg-amber-50">
@@ -295,12 +212,7 @@ export const ReviewPracticeScreen: React.FC<Props> = props => {
       <main className="flex min-h-0 flex-1 flex-col gap-5 px-6 pb-6 pt-5 md:px-8 lg:flex-row lg:gap-6">
         <div className="flex min-w-0 flex-1 flex-col gap-3">
           <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-2">
-            {props.hasQuestions && props.flash && (
-              <span data-testid="flash-chip" className="rounded-full border-2 border-indigo-600 bg-indigo-600 px-4 py-2 text-sm font-black text-white">
-                플래시카드 · {props.flash.total}장{props.flash.wrongMarked > 0 ? ` · 첫 테스트 오답 ${props.flash.wrongMarked}` : ''}
-              </span>
-            )}
-            {props.hasQuestions && !props.isComplete && !props.flash && (
+            {props.hasQuestions && !props.isComplete && (
               <ol aria-label="라운드" className="m-0 flex list-none flex-wrap items-center gap-2 p-0">
                 {rounds.map(round => {
                   const active = round === props.round;
@@ -318,18 +230,14 @@ export const ReviewPracticeScreen: React.FC<Props> = props => {
             {props.hasQuestions && <div className="ml-auto flex flex-wrap items-center gap-x-5 gap-y-2">
               <ReviewStyleSelector />
             </div>}
-            {props.onSkipToFlash && !props.flash && !props.isComplete && props.hasQuestions && (
-              <button type="button" data-testid="skip-to-flash" onClick={props.onSkipToFlash}
-                className="h-11 rounded-xl border-2 border-indigo-300 bg-white px-4 text-sm font-black text-indigo-800 hover:bg-indigo-50">테스트 넘기고 플래시카드로</button>
-            )}
           </div>
 
-          {props.hasCurrentQuestion && (!props.isComplete || props.flash) && (
+          {props.hasCurrentQuestion && !props.isComplete && (
             <section ref={props.cardRef} aria-label="문제" className="flex min-h-[26rem] flex-[1_0_auto] scroll-mt-6 flex-col gap-5 rounded-2xl border border-amber-200 bg-white px-6 py-6 md:px-8">
               <div className="flex flex-wrap items-center gap-2.5">
                 <span className="rounded-md bg-amber-100 px-3 py-1 text-[13px] font-black text-amber-900">{props.questionRange}</span>
                 {props.rangeNote && <span data-testid="review-range-note" className="rounded-md border border-amber-300 px-3 py-1 text-[13px] font-bold text-amber-900">{props.rangeNote}</span>}
-                <span className="text-sm font-medium text-slate-700">{props.flash ? '플래시카드 · 정답을 떠올린 뒤 정답 · 오답을 체크하세요' : '정리노트 문제'}</span>
+                <span className="text-sm font-medium text-slate-700">정리노트 문제</span>
               </div>
               <div className="flex flex-1 items-center justify-center whitespace-pre-wrap text-center">{props.question}</div>
               {props.questionTools}
@@ -338,9 +246,7 @@ export const ReviewPracticeScreen: React.FC<Props> = props => {
                   머릿속으로 먼저 떠올려 보세요
                 </div>
               )}
-              {props.flash ? (
-                <FlashControls flash={props.flash} revealed={props.revealed} onReveal={props.onReveal} />
-              ) : props.retest ? (
+              {props.retest ? (
                 <RetestControls retest={props.retest} revealed={props.revealed} onReveal={props.onReveal}
                   labels={props.gradeIntervalLabels} wrongIntervalLabel={props.wrongIntervalLabel} correctIntervalLabel={props.correctIntervalLabel}
                   recommendedGrade={props.recommendedGrade} responseLabel={props.responseLabel} />
@@ -357,7 +263,7 @@ export const ReviewPracticeScreen: React.FC<Props> = props => {
             </section>
           )}
 
-          {props.isComplete && props.hasQuestions && !props.flash && (
+          {props.isComplete && props.hasQuestions && (
             <section aria-labelledby="gate-done-title" className="flex flex-col gap-5 rounded-2xl border border-amber-200 bg-white px-6 py-6 md:px-8">
               <div className="flex items-center gap-4">
                 <span aria-hidden="true" className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-green-100 text-green-800">
@@ -376,7 +282,7 @@ export const ReviewPracticeScreen: React.FC<Props> = props => {
             </section>
           )}
 
-          {props.isComplete && !props.flash && props.feedback}
+          {props.isComplete && props.feedback}
 
           <button type="button" onClick={props.onFinish} disabled={!props.canFinish}
             className="h-[60px] shrink-0 rounded-2xl bg-indigo-600 px-8 text-[17px] font-black text-white shadow-[0_4px_0_#3730A3] enabled:hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-600 disabled:shadow-none">
@@ -384,49 +290,6 @@ export const ReviewPracticeScreen: React.FC<Props> = props => {
           </button>
         </div>
 
-        {props.hasQuestions && (
-          <aside aria-label="진행 상황" data-testid="progress-panel" className="order-last flex w-full shrink-0 flex-col gap-3.5 lg:order-first lg:w-[300px]">
-            <section className="flex flex-col gap-2.5 rounded-2xl border border-amber-200 bg-white px-[18px] py-4">
-              <div className="flex flex-col gap-0.5">
-                <h2 className="text-base font-black text-slate-900">이번 문제 묶음</h2>
-                <span className="text-[13px] font-semibold text-slate-700">{props.subjectName} · {props.rail.length}문제</span>
-              </div>
-              {(props.kindCounts?.length ?? 0) > 0 && (
-                <ul data-testid="kind-counts" className="m-0 flex list-none flex-col gap-1 p-0">
-                  {(props.kindCounts ?? []).map(item => (
-                    <li key={item.kind} data-kind={item.kind} className="flex items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-1.5">
-                      <span className="min-w-0 flex-1 truncate text-[13px] font-black text-slate-800">{item.kind} <span className="font-bold text-slate-500">{item.total}</span></span>
-                      <span className="flex shrink-0 items-center gap-1 text-xs font-black">
-                        <span data-kind-ok={item.ok} className="rounded-md bg-green-100 px-2 py-0.5 text-green-900">맞음 {item.ok}</span>
-                        <span data-kind-bad={item.bad} className="rounded-md bg-rose-100 px-2 py-0.5 text-rose-900">오답 {item.bad}</span>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-                {props.rail.map(item => (
-                  <li key={item.id} className={`flex min-h-[44px] items-center gap-2.5 rounded-xl border-2 px-3 py-1.5 text-slate-900 ${item.status === 'now' ? 'border-amber-700 bg-amber-100' : 'border-amber-100 bg-white'}`}>
-                    <span className="min-w-0 flex-1 truncate text-sm font-semibold">{item.label}</span>
-                    <span className={`shrink-0 rounded-md px-2.5 py-0.5 text-xs font-black ${RAIL_CHIP[item.status]}`}>
-                      {item.status === 'now' ? '지금' : item.status === 'done' ? (item.wrongCount ? `맞음 · 오답 ${item.wrongCount}` : '맞음')
-                        : item.status === 'wrong' ? `오답 ${item.wrongCount}회` : '대기'}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-            <section className="flex flex-col gap-2.5 rounded-2xl border border-amber-200 bg-white px-[18px] py-4">
-              <div className="flex items-baseline justify-between gap-3">
-                <h2 className="text-base font-black text-slate-900">첫 시도 정답률</h2>
-                <span className="font-mono text-[15px] font-bold text-slate-900">{props.firstTryTotal > 0 ? `${props.firstTryCorrect} / ${props.firstTryTotal} · ${rate}%` : '아직 없음'}</span>
-              </div>
-              <div className="relative h-2.5 rounded-full bg-slate-200">
-                <div className="h-full rounded-full bg-indigo-600" style={{ width: `${rate}%` }} />
-              </div>
-            </section>
-          </aside>
-        )}
       </main>
     </div>
   );
