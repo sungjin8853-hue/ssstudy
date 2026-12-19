@@ -13265,3 +13265,17 @@ test('12월 19일: 기기 동기화 — 화면 · Firebase 연결', () => {
   assert.ok(!CLOUD_KV_KEYS.includes('swp_rest_ends_at'), '이 기기 타이머 상태는 맞추지 않는다');
   assert.ok(!CLOUD_KV_KEYS.includes('swp_review_interval_policy'));
 });
+
+test('12월 19일 실제 사이트 점검: 주소 속 // 는 줄 구분이 아니다 · 빈 종이를 눌러도 쓴다 · 완료 칸 글이 겹치지 않는다', () => {
+  const { isReviewSlash } = loadSource('utils/reviewSlash.ts');
+  const { parseNoteDiagram } = loadSource('utils/noteDiagram.ts');
+  const url = '참고 https://ko.wikipedia.org/wiki/세포_(생물학)';
+  assert.equal(isReviewSlash(url, url.indexOf('//')), false);
+  assert.equal(isReviewSlash('A // B', 2), true);
+  const items = parseNoteDiagram(`${url}\nA // B`);
+  assert.deepEqual(items.map(item => item.text), [url, 'A', 'B']);
+  const editor = fs.readFileSync(path.resolve(__dirname, '../components/ReviewMemoEditor.tsx'), 'utf8');
+  assert.match(editor, /if \(event\.target !== event\.currentTarget\) return;/);
+  const summary = fs.readFileSync(path.resolve(__dirname, '../components/TodaySummary.tsx'), 'utf8');
+  assert.match(summary, /\/\[가-힣\]\/\.test\(value\) \? 'text-\[20px\]/);
+});

@@ -697,7 +697,16 @@ export const ReviewMemoEditor: React.FC<Props> = ({
   const content = (
     <div className={nested || flat ? className : `${className} rounded-xl border ${grid ? 'overflow-hidden' : 'p-3'} ${dark ? 'border-rose-300/25 bg-black/20' : 'border-rose-100 bg-white'}`}>
       {symbolBar && !nested && <NoteSymbolBar onInsert={symbol => symbolTarget?.current?.(symbol)} />}
-      <div role="group" aria-label={nested ? '토글 내용 편집' : '복습 노트 편집'} className={nested || flat ? '' : grid ? 'overflow-y-auto px-3' : 'overflow-y-auto'} style={nested ? undefined : flat ? { minHeight } : grid ? { minHeight, maxHeight, ...NOTE_GRID_STYLE } : { minHeight, maxHeight }}>
+      <div role="group" aria-label={nested ? '토글 내용 편집' : '복습 노트 편집'} className={nested || flat ? '' : grid ? 'overflow-y-auto px-3' : 'overflow-y-auto'} style={nested ? undefined : flat ? { minHeight } : grid ? { minHeight, maxHeight, ...NOTE_GRID_STYLE } : { minHeight, maxHeight }}
+        onClick={nested ? undefined : event => {
+          // 12월 19일 점검: 글 아래 빈 종이를 눌러도 쓰기 시작한다(전에는 글이 있는 줄만 눌러졌다) — 마지막 글 칸의 끝으로
+          if (event.target !== event.currentTarget) return;
+          const last = [...blocks].reverse().find(block => block.type === 'text');
+          const field = last ? fields.current.get(`${last.id}:text`) : undefined;
+          if (!field) return;
+          field.focus();
+          field.setSelectionRange(field.value.length, field.value.length);
+        }}>
         {blocks.map((block, index) => {
           const isDropTarget = block.type === 'toggle' && drag.target === block.id;
           return (

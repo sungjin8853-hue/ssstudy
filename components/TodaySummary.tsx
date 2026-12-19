@@ -420,7 +420,8 @@ export const DoneSummary: React.FC<{
 const DoneStat: React.FC<{ label: string; value: string; unit: string }> = ({ label, value, unit }) => (
   <div className="flex min-w-0 flex-1 flex-col border-l border-green-300 pl-3 first:border-l-0 first:pl-0">
     <span className="text-[13px] font-bold text-slate-600">{label}</span>
-    <span className="whitespace-nowrap font-mono text-[30px] font-black leading-[1.15] tabular-nums text-slate-900">
+    {/* 12월 19일 점검: "1분 미만"처럼 글로 된 값은 큰 숫자 글씨면 옆 칸("페이지당")을 덮었다 — 작게, 같은 줄 높이로 */}
+    <span className={`whitespace-nowrap font-mono font-black tabular-nums text-slate-900 ${/[가-힣]/.test(value) ? 'text-[20px] leading-[1.725]' : 'text-[30px] leading-[1.15]'}`}>
       {value}<span className="ml-0.5 text-base font-semibold text-slate-500">{unit}</span>
     </span>
   </div>
