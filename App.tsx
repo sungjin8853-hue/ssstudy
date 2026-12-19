@@ -35,6 +35,7 @@ import { withLogShorthand } from './utils/noteShorthand';
 import { useSubjectShorthandSync } from './utils/useNoteShorthand';
 import { normalizeChapters } from './utils/subjectChapters';
 import type { RemovalUpdate } from './utils/reviewRemoval';
+import { CloudSyncBar, useCloudSync } from './components/CloudSyncBar';
 
 const getFolderSnapshots = (tagIds: string[], tags: TagDefinition[]) => {
   const snapshots = new Map<string, { id: string; name: string; parentId?: string }>();
@@ -149,6 +150,11 @@ const App: React.FC = () => {
   const [storageLoaded, setStorageLoaded] = useState(false);
   // 과목마다의 `=`·`-` 단축어 설정을 노트 읽기에 알려 둔다
   useSubjectShorthandSync(subjects);
+  // 12월 19일: 구글 로그인으로 컴퓨터 · 패드 사이 기록을 맞춘다(로그인하지 않으면 전처럼 이 기기에만)
+  const cloudSync = useCloudSync({
+    storageLoaded, subjects, logs, tags: tagDefinitions,
+    setSubjects, setLogs, setTags: setTagDefinitions
+  });
   const [activeTab, setActiveTab] = useState<'dashboard' | 'settings' | 'history'>('dashboard');
   // 9일: 화면 키보드가 올라와 있으면 맨 아래 탭을 키보드 위로 띄우지 않는다
   const keyboardOpen = useKeyboardOpen();
@@ -1006,6 +1012,7 @@ const App: React.FC = () => {
             <p className="text-sm font-bold text-slate-600 xl:mt-3 xl:text-2xl xl:font-black xl:tracking-wide xl:text-indigo-500">{todayStr}</p>
             <p data-testid="ai-tip" className="hidden text-sm font-medium text-indigo-700 xl:mt-2 xl:block">"{aiTip}"</p>
           </div>
+          <CloudSyncBar sync={cloudSync} />
         </header>
 
         <div className="transition-all duration-300">

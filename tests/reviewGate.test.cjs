@@ -13077,3 +13077,191 @@ test('12월 19일 점검: 복습 뒤 쪽 노트는 줄마다 격자 한 칸이�
   const pages = fs.readFileSync(path.resolve(__dirname, '../components/ReviewNotePages.tsx'), 'utf8');
   assert.ok(!/className="py-1"/.test(pages));
 });
+
+test('12월 19일: 기기 동기화 — 두 기기가 가짜 서버로 합치고 · 고치고 · 지우고 · 충돌을 맞춘다', async () => {
+  const { CloudSyncEngine } = loadSource('utils/cloudSync.ts');
+
+  // 가짜 서버: 문서 저장 + 쓰면 모든 구독자에게 알린다(서버 시각은 1씩 오른다)
+  const makeServer = () => {
+    const docs = { subjects: new Map(), logs: new Map(), tags: new Map(), kv: new Map() };
+    const subs = new Set();
+    let clock = 1000;
+    const server = {
+      docs, clockNow: () => clock,
+      tick: n => { clock += n; },
+      backend(name) {
+        return {
+          holdWrites: false, held: [],
+          subscribe(handlers) {
+            const sub = { handlers, name };
+            subs.add(sub);
+            Promise.resolve().then(() => {
+              ['subjects', 'logs', 'tags'].forEach(c => handlers.records(c, [...docs[c].values()].map(d => ({ ...d })), true));
+              handlers.kv([...docs.kv.values()].map(d => ({ ...d })), true);
+            });
+            return () => subs.delete(sub);
+          },
+          async write(writes) {
+            if (this.holdWrites) await new Promise(resolve => this.held.push(resolve));
+            clock += 1;
+            const changed = { subjects: [], logs: [], tags: [], kv: [] };
+            writes.forEach(w => {
+              if (w.kind === 'record') { const d = { id: w.id, json: w.json, updatedAt: clock }; docs[w.collection].set(w.id, d); changed[w.collection].push(d); }
+              else { const d = { key: w.key, value: w.value, updatedAt: clock }; docs.kv.set(w.key, d); changed.kv.push(d); }
+            });
+            for (const sub of subs) {
+              ['subjects', 'logs', 'tags'].forEach(c => { if (changed[c].length) sub.handlers.records(c, changed[c].map(d => ({ ...d })), false); });
+              if (changed.kv.length) sub.handlers.kv(changed.kv.map(d => ({ ...d })), false);
+            }
+          },
+          release() { const list = this.held; this.held = []; list.forEach(r => r()); }
+        };
+      }
+    };
+    return server;
+  };
+
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+
+  // 기기 하나: 앱 목록(상태) + 저장소 + 수동 타이머
+  const makeDevice = (server, name, data, kv = {}) => {
+    const storage = new Map(Object.entries(kv));
+    const store = { getItem: k => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => storage.set(k, String(v)), removeItem: k => storage.delete(k) };
+    const state = { subjects: data.subjects || [], logs: data.logs || [], tags: data.tags || [] };
+    const timers = [];
+    let clock = 0;
+    const device = { name, state, storage, store, timers, setClock: t => { clock = t; } };
+    device.make = () => {
+      const engine = new CloudSyncEngine({
+        uid: 'u1', backend: device.backend = server.backend(name), storage: store, now: () => clock,
+        applyRecords: (collection, update) => { state[collection] = update(state[collection]); engine.setLocal(collection, state[collection]); },
+        setTimer: (fn, ms) => { const t = { fn, ms, dead: false }; timers.push(t); return t; },
+        clearTimer: t => { if (t) t.dead = true; }
+      });
+      device.engine = engine;
+      return engine;
+    };
+    device.edit = (collection, fn) => { state[collection] = fn(state[collection]); device.engine.setLocal(collection, state[collection]); };
+    device.run = async (rounds = 4) => {
+      for (let r = 0; r < rounds; r += 1) {
+        const now = timers.splice(0);
+        now.forEach(t => { if (!t.dead) t.fn(); });
+        await settle();
+      }
+    };
+    return device;
+  };
+
+  const start = async device => {
+    const engine = device.make();
+    engine.start();
+    ['subjects', 'logs', 'tags'].forEach(c => engine.setLocal(c, device.state[c]));
+    engine.localLoaded();
+    await settle(); await settle();
+  };
+  const ids = list => list.map(x => x.id).sort().join(',');
+
+
+  const server = makeServer();
+  // ① 컴퓨터가 먼저 켠다: 전부 올라간다
+  const pc = makeDevice(server, 'pc', { subjects: [{ id: 'S1', name: '생물' }], logs: [{ id: 'L1', v: 1 }, { id: 'L2', v: 1 }, { id: 'L3', v: 1 }], tags: [] }, { swp_review_style: 'a' });
+  await start(pc); await pc.run();
+  assert.equal([...server.docs.logs.keys()].sort().join(','), 'L1,L2,L3');
+  assert.equal(server.docs.kv.get('swp_review_style').value, 'a');
+  void ('① 첫 기기 올리기 ✓');
+
+  // ② 패드: 자기 기록 L9 + 같은 id인데 다른 L1(처음 켜는 기기는 서버 쪽) → 합친다
+  const pad = makeDevice(server, 'pad', { subjects: [], logs: [{ id: 'L9', v: 1 }, { id: 'L1', v: 99 }], tags: [] }, { swp_review_style: 'b', swp_combine_max: '6' });
+  await start(pad); await pad.run(); await pc.run();
+  assert.equal(ids(pad.state.logs), 'L1,L2,L3,L9');
+  assert.equal(pad.state.logs.find(l => l.id === 'L1').v, 1, '같은 id는 서버 쪽');
+  assert.equal(ids(pc.state.logs), 'L1,L2,L3,L9', '컴퓨터도 패드 기록을 받는다');
+  assert.equal(ids(pad.state.subjects), 'S1');
+  assert.equal(pad.storage.get('swp_review_style'), 'a', '설정도 서버 쪽');
+  assert.equal(pc.storage.get('swp_combine_max'), '6', '패드에만 있던 설정은 컴퓨터로');
+  void ('② 두 기기 합치기 ✓');
+
+  // ③ 컴퓨터에서 고치면 패드에 간다
+  pc.setClock(5000);
+  pc.edit('logs', list => list.map(l => (l.id === 'L2' ? { ...l, v: 2 } : l)));
+  await pc.run(); await pad.run();
+  assert.equal(pad.state.logs.find(l => l.id === 'L2').v, 2);
+  void ('③ 고친 것 전달 ✓');
+
+  // ④ 패드에서 지우면 컴퓨터에서도 지워진다
+  pad.setClock(6000);
+  pad.edit('logs', list => list.filter(l => l.id !== 'L3'));
+  await pad.run(); await pc.run();
+  assert.equal(ids(pc.state.logs), 'L1,L2,L9');
+  assert.equal(server.docs.logs.get('L3').json, null);
+  void ('④ 지운 것 전달 ✓');
+
+  // ⑤ 올리는 중에 또 고치면 나중 고침이 남는다
+  pc.device = pc.backend;
+  pc.backend.holdWrites = true;
+  pc.setClock(7000);
+  pc.edit('logs', list => list.map(l => (l.id === 'L1' ? { ...l, v: 10 } : l)));
+  await pc.run(1);
+  pc.setClock(7100);
+  pc.edit('logs', list => list.map(l => (l.id === 'L1' ? { ...l, v: 11 } : l)));
+  pc.backend.holdWrites = false; pc.backend.release();
+  await settle(); await pc.run(); await pad.run();
+  assert.equal(pc.state.logs.find(l => l.id === 'L1').v, 11);
+  assert.equal(JSON.parse(server.docs.logs.get('L1').json).v, 11);
+  assert.equal(pad.state.logs.find(l => l.id === 'L1').v, 11);
+  void ('⑤ 올리는 중 고침 ✓');
+
+  // ⑥ 둘 다 고쳤을 때: 더 나중에 고친 쪽
+  pad.backend.holdWrites = true;            // 패드는 잠깐 오프라인
+  pad.setClock(server.clockNow() + 50);     // 패드가 나중에 고침
+  pad.edit('logs', list => list.map(l => (l.id === 'L9' ? { ...l, v: 'pad' } : l)));
+  await pad.run(1);
+  pc.setClock(server.clockNow() + 10);
+  pc.edit('logs', list => list.map(l => (l.id === 'L9' ? { ...l, v: 'pc' } : l)));
+  await pc.run();
+  pad.backend.holdWrites = false; pad.backend.release();
+  await settle(); await pad.run(); await pc.run(); await pad.run();
+  assert.equal(pc.state.logs.find(l => l.id === 'L9').v, pad.state.logs.find(l => l.id === 'L9').v, '두 기기가 같아진다');
+  void ('⑥ 충돌 뒤 같아짐 ✓', pc.state.logs.find(l => l.id === 'L9').v);
+
+  // ⑦ 설정값(kv)
+  pc.storage.set('swp_pomodoro_minutes', '30');
+  await pc.run(); await pad.run();
+  assert.equal(pad.storage.get('swp_pomodoro_minutes'), '30');
+  void ('⑦ 설정 전달 ✓');
+
+  // ⑧ 동기화를 끈 사이 고친 것은 다시 켜면 올라간다(서버가 그대로면)
+  pad.engine.stop();
+  pad.edit = (collection, fn) => { pad.state[collection] = fn(pad.state[collection]); };
+  pad.edit('subjects', list => list.map(s => ({ ...s, name: '생명과학' })));
+  pad.timers.length = 0;
+  await start(pad); await pad.run(); await pc.run();
+  assert.equal(pc.state.subjects[0].name, '생명과학');
+  void ('⑧ 끈 사이 고친 것 올리기 ✓');
+
+  // ⑨ 서버가 그대로인 기록을 처음 켜는 기기가 다시 받아도 아무것도 안 올린다
+  const writesBefore = server.clockNow();
+  const pad2 = makeDevice(server, 'pad2', { subjects: [], logs: [], tags: [] });
+  await start(pad2); await pad2.run();
+  assert.equal(ids(pad2.state.logs), ids(pc.state.logs));
+  assert.equal(server.clockNow(), writesBefore, '받기만 했으면 쓰지 않는다');
+  void ('⑨ 새 기기 받기만 ✓');
+  void ('모두 통과');
+});
+
+test('12월 19일: 기기 동기화 — 화면 · Firebase 연결', () => {
+  const read = file => fs.readFileSync(path.resolve(__dirname, '..', file), 'utf8');
+  const app = read('App.tsx');
+  assert.match(app, /const cloudSync = useCloudSync\(/);
+  assert.match(app, /<CloudSyncBar sync=\{cloudSync\} \/>/);
+  const fire = read('utils/firebaseCloud.ts');
+  assert.match(fire, /projectId: 'hell-study-1ff93'/);
+  // Firebase 본체는 필요할 때만 불러온다
+  assert.match(fire, /import\('firebase\/firestore'\)/);
+  assert.ok(!/^import .* from 'firebase\//m.test(fire));
+  assert.match(fire, /requireServer && snapshot\.metadata\.fromCache/);
+  const { CLOUD_KV_KEYS } = loadSource('utils/cloudSync.ts');
+  assert.ok(CLOUD_KV_KEYS.includes('swp_session_memos'));
+  assert.ok(!CLOUD_KV_KEYS.includes('swp_rest_ends_at'), '이 기기 타이머 상태는 맞추지 않는다');
+  assert.ok(!CLOUD_KV_KEYS.includes('swp_review_interval_policy'));
+});
