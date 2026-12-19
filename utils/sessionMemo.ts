@@ -2,15 +2,19 @@ export const SESSION_MEMO_KEY = 'swp_session_memos';
 export const SESSION_MEMO_RECORDS_KEY = 'swp_session_memo_records_v1';
 
 export interface SessionMemoRecord {
-  version: 1;
+  /** 2 = `**…**` 안만 능력적 집합(분류기준)으로 읽는 글(12월 19일). 1 = 예전 글(첫 `[ ]`를 읽던 것) */
+  version: 1 | 2;
   text: string;
   classificationCriterion: string | null;
 }
 
 type MemoStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
-export const createSessionMemoRecord = (text: string): SessionMemoRecord => {
-  let classificationCriterion: string | null = null;
+/**
+ * 예전 규칙: 글에서 맨 처음 나오는 `[ ]` 하나(와 `:` `;` `<`로 바로 이어 쓴 `[ ]`들)를 분류기준으로 읽는다.
+ * 지금은 `**…**` 안에서만 이 규칙을 쓰고, 예전 글을 옮길 때 그 자리를 알려 준다(start ~ end).
+ */
+export const legacySessionCriterion = (text: string): { criterion: string; start: number; end: number } | null => {
   let depth = 0;
   let start = -1;
   for (let index = 0; index < text.length; index += 1) {
@@ -39,11 +43,48 @@ export const createSessionMemoRecord = (text: string): SessionMemoRecord => {
         joined += `${mark}${inner}`;
         at = close + 1;
       }
-      classificationCriterion = joined;
-      break;
+      return { criterion: joined, start, end: at };
     }
   }
-  return { version: 1, text, classificationCriterion };
+  return null;
+};
+
+/** `**…**`로 감싼 곳들(안쪽 글과 자리). 닫는 `**`가 없는 것은 감싼 것이 아니다 */
+export const sessionStarSpans = (text: string): Array<{ start: number; end: number; inner: string }> => {
+  const spans: Array<{ start: number; end: number; inner: string }> = [];
+  let from = 0;
+  for (;;) {
+    const open = text.indexOf('**', from);
+    if (open < 0) break;
+    const close = text.indexOf('**', open + 2);
+    if (close < 0) break;
+    spans.push({ start: open, end: close + 2, inner: text.slice(open + 2, close) });
+    from = close + 2;
+  }
+  return spans;
+};
+
+/**
+ * 12월 19일 "세션 노트에 ** 안에 있는 것만 능력적 집합으로 하고 나머지는 그냥 노트로": `**[개념:정의]**`(또는 `**개념:정의**`)처럼
+ * `**` 안에 쓴 것만 분류기준이다. 안에 `[ ]`가 있으면 예전처럼 그 `[ ]`를 읽고, 없으면 안쪽 글 그대로. 밖에 쓴 글 · 링크 · `[ ]`는 그냥 메모다.
+ */
+export const createSessionMemoRecord = (text: string): SessionMemoRecord => {
+  let classificationCriterion: string | null = null;
+  for (const span of sessionStarSpans(text)) {
+    const inner = span.inner.trim();
+    if (!inner) continue;
+    const criterion = inner.includes('[') ? legacySessionCriterion(inner)?.criterion ?? null : inner;
+    if (criterion) { classificationCriterion = criterion; break; }
+  }
+  return { version: 2, text, classificationCriterion };
+};
+
+/** 예전 글을 옮긴다: `**`가 없고 예전 규칙으로 기준이 있던 글은 그 `[ ]`를 `**`로 감싸서 같은 기준이 계속 걸리게 한다 */
+export const migrateLegacySessionMemo = (text: string): string => {
+  if (text.includes('**')) return text;
+  const legacy = legacySessionCriterion(text);
+  if (!legacy) return text;
+  return `${text.slice(0, legacy.start)}**${text.slice(legacy.start, legacy.end)}**${text.slice(legacy.end)}`;
 };
 
 const readMap = (storage: MemoStorage, key: string): Record<string, unknown> => {
@@ -57,14 +98,22 @@ export const readSessionMemoRecords = (storage: MemoStorage = localStorage): Rec
   const legacy = readMap(storage, SESSION_MEMO_KEY);
   const saved = readMap(storage, SESSION_MEMO_RECORDS_KEY);
   const records: Record<string, SessionMemoRecord> = {};
+  let migrated = false;
   for (const id of new Set([...Object.keys(saved), ...Object.keys(legacy)])) {
     const record = saved[id] as Partial<SessionMemoRecord> | undefined;
-    const text = typeof legacy[id] === 'string' ? legacy[id] as string
-      : record?.version === 1 && typeof record.text === 'string' ? record.text : undefined;
-    if (text !== undefined) records[id] = createSessionMemoRecord(text);
+    const stored = typeof legacy[id] === 'string' ? legacy[id] as string
+      : (record?.version === 1 || record?.version === 2) && typeof record.text === 'string' ? record.text : undefined;
+    if (stored === undefined) continue;
+    // 새 규칙(version 2)으로 저장한 적이 없는 글은 한 번 옮긴다(예전 기준 `[ ]`를 `**`로 감싼다)
+    const text = record?.version === 2 ? stored : migrateLegacySessionMemo(stored);
+    if (text !== stored) migrated = true;
+    records[id] = createSessionMemoRecord(text);
   }
   const serialized = JSON.stringify(records);
   if (storage.getItem(SESSION_MEMO_RECORDS_KEY) !== serialized) storage.setItem(SESSION_MEMO_RECORDS_KEY, serialized);
+  if (migrated) {
+    storage.setItem(SESSION_MEMO_KEY, JSON.stringify(Object.fromEntries(Object.entries(records).map(([key, item]) => [key, item.text]))));
+  }
   return records;
 };
 

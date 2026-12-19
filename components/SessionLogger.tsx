@@ -3309,10 +3309,11 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
                   {!isMemoCollapsed && (
                     <MemoColorTextarea
                       colorColons={colorMemoColons}
+                      logicOnlyInStars
                       wrapperClassName="mt-2"
                       value={sessionMemo}
                       onChange={e => handleMemoChange(e.target.value)}
-                      placeholder="세션 메모"
+                      placeholder="세션 메모 · **[개념:정의]**처럼 ** 안에 쓴 것만 분류기준이에요. 밖은 그냥 메모(링크도 돼요)"
                       aria-label="세션 메모"
                       className="h-16 w-full resize-none rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-base font-bold text-slate-800 outline-none placeholder:text-slate-400 focus:border-indigo-500"
                     />

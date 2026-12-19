@@ -5,6 +5,7 @@ import { openWebLink } from './LinkText';
 import { getReviewMemoColonColor, getReviewMemoLogicColor, getReviewMemoOperatorColor, markReviewMemoLogicWords, markReviewMemoOperators, splitReviewMemoColonColors } from '../utils/reviewMemoColors';
 import type { MemoColorPart } from '../utils/reviewMemoColors';
 import { GHOST_CONTINUE, GHOST_MARK } from '../utils/noteGhost';
+import { sessionStarSpans } from '../utils/sessionMemo';
 import type { GhostInsert } from '../utils/noteGhost';
 
 interface Props extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
@@ -22,6 +23,8 @@ interface Props extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
    */
   ghosts?: readonly GhostInsert[];
   storedValue?: string;
+  /** 12월 19일: 세션 노트 — `**…**` 안만 논리어 색을 칠한다(밖은 그냥 메모 글) */
+  logicOnlyInStars?: boolean;
 }
 
 const GHOST_LIGHT = '#475569';
@@ -78,7 +81,7 @@ const withLinkParts = <T extends MemoColorPart & { ghost?: string }>(text: strin
 };
 
 export const MemoColorTextarea = forwardRef<HTMLTextAreaElement, Props>(function MemoColorTextarea({
-  value, colorColons, dark = false, wrapperClassName = '', fieldOverrides, fieldBase = 0, titleField = false, ghosts, storedValue, ...props
+  value, colorColons, dark = false, wrapperClassName = '', fieldOverrides, fieldBase = 0, titleField = false, ghosts, storedValue, logicOnlyInStars = false, ...props
 }, ref) {
   const mirror = useRef<HTMLDivElement | null>(null);
   const field = useRef<HTMLTextAreaElement | null>(null);
@@ -125,7 +128,21 @@ export const MemoColorTextarea = forwardRef<HTMLTextAreaElement, Props>(function
   }, [value, showColors]);
   const mirrorText = hasGhosts ? storedValue! : String(value);
   const mirrorParts: Array<MemoColorPart & { ghost?: string; link?: boolean }> = !showColors ? [] : (() => {
-    const colored = colorColons ? markReviewMemoOperators(mirrorText, markReviewMemoLogicWords(mirrorText, splitReviewMemoColonColors(mirrorText, fieldOverrides, fieldBase, titleField), titleField), titleField) : [{ text: mirrorText }];
+    const paint = (text: string) => markReviewMemoOperators(text, markReviewMemoLogicWords(text, splitReviewMemoColonColors(text, fieldOverrides, fieldBase, titleField), titleField), titleField);
+    const colored: MemoColorPart[] = !colorColons ? [{ text: mirrorText }] : !logicOnlyInStars ? paint(mirrorText) : (() => {
+      // `**` 안만 칠하고 밖은 그냥 글. `**` 표시는 논리어 색
+      const parts: MemoColorPart[] = [];
+      let cursor = 0;
+      sessionStarSpans(mirrorText).forEach(span => {
+        if (span.start > cursor) parts.push({ text: mirrorText.slice(cursor, span.start) });
+        parts.push({ text: '**', logic: true });
+        if (span.inner) parts.push(...paint(span.inner));
+        parts.push({ text: '**', logic: true });
+        cursor = span.end;
+      });
+      if (cursor < mirrorText.length) parts.push({ text: mirrorText.slice(cursor) });
+      return parts;
+    })();
     return withLinkParts(mirrorText, hasGhosts ? withGhostParts(mirrorText, colored, ghosts!) : colored);
   })();
   return <div className={`relative ${wrapperClassName}`}>

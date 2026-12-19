@@ -231,10 +231,12 @@ test('both relation separators share a positional palette and reset on new lines
 });
 
 test('session memo stores one complete bracketed classification without changing its original text', () => {
-  const text = '자동차 구조 이해\n[ 대상:구성요소:기능 ]\n밖의 설명:내용';
+  // 12월 19일: `**…**` 안만 분류기준이다(밖의 글 · [ ]는 그냥 메모)
+  const text = '자동차 구조 이해\n**[ 대상:구성요소:기능 ]**\n밖의 설명:내용';
   assert.deepEqual(sessionMemo.createSessionMemoRecord(text), {
-    version: 1, text, classificationCriterion: '대상:구성요소:기능'
+    version: 2, text, classificationCriterion: '대상:구성요소:기능'
   });
+  assert.equal(sessionMemo.createSessionMemoRecord('자동차 구조 이해\n[ 대상:구성요소:기능 ]').classificationCriterion, null);
 });
 
 test('session memo migrates text and updates its single classification on edit and removal', () => {
@@ -245,14 +247,20 @@ test('session memo migrates text and updates its single classification on edit a
   const original = sessionMemo.readSessionMemoRecords(storage);
   assert.equal(original.first.classificationCriterion, '대상:구성요소:기능');
   assert.deepEqual(JSON.parse(data.get(sessionMemo.SESSION_MEMO_RECORDS_KEY)), original);
-  sessionMemo.writeSessionMemo('first', '[대상;구성요소:기능] 자동차 구조', storage);
+  // 예전 글은 읽을 때 한 번 옮겨진다(기준 [ ]를 ** 로 감싼다)
+  assert.equal(original.first.text, '**[대상:구성요소:기능]** 자동차 구조');
+  sessionMemo.writeSessionMemo('first', '**[대상;구성요소:기능]** 자동차 구조', storage);
   assert.equal(sessionMemo.readSessionMemoRecords(storage).first.classificationCriterion, '대상;구성요소:기능');
   assert.deepEqual(sessionMemo.readSessionMemoRecords(storage).other, original.other);
   sessionMemo.writeSessionMemo('first', 'A:B', storage);
   assert.equal(sessionMemo.readSessionMemoRecords(storage).first.classificationCriterion, null);
   assert.equal(sessionMemo.readSessionMemos(storage).first, 'A:B');
-  assert.deepEqual(JSON.parse(data.get(sessionMemo.SESSION_MEMO_KEY)), { first: 'A:B', other: '[원인:결과] 다른 과목' });
-  sessionMemo.writeSessionMemo('', '[대상:관점]', storage);
+  assert.deepEqual(JSON.parse(data.get(sessionMemo.SESSION_MEMO_KEY)), { first: 'A:B', other: '**[원인:결과]** 다른 과목' });
+  // 새로 쓴 글은 옮기지 않는다: ** 없이 쓴 [ ]는 그냥 메모
+  sessionMemo.writeSessionMemo('first', '[참고] 링크 https://example.com', storage);
+  assert.equal(sessionMemo.readSessionMemoRecords(storage).first.classificationCriterion, null);
+  assert.equal(sessionMemo.readSessionMemos(storage).first, '[참고] 링크 https://example.com');
+  sessionMemo.writeSessionMemo('', '**[대상:관점]**', storage);
   assert.equal(sessionMemo.readSessionMemoRecords(storage).global.classificationCriterion, '대상:관점');
 });
 
@@ -269,12 +277,14 @@ test('structured session memo reload replaces legacy bracket arrays with one cri
 });
 
 test('one subject classification retains column order and does not combine extra brackets or outside text', () => {
-  const text = '[] [대상:구성요소:기능] 추가 메모 [다른:기준]';
+  const text = '[] **[대상:구성요소:기능]** 추가 메모 [다른:기준]';
   const record = sessionMemo.createSessionMemoRecord(text);
   assert.equal(record.classificationCriterion, '대상:구성요소:기능');
   assert.equal(record.text, text);
-  assert.equal(sessionMemo.createSessionMemoRecord('[a:b;c:d]').classificationCriterion, 'a:b;c:d');
-  for (const empty of ['', '기준:내용', '[]', '[   ]', '[미완성:기준']) {
+  assert.equal(sessionMemo.createSessionMemoRecord('**[a:b;c:d]**').classificationCriterion, 'a:b;c:d');
+  // 괄호 없이 ** 안에 바로 써도 된다
+  assert.equal(sessionMemo.createSessionMemoRecord('메모 **개념:정의** 메모').classificationCriterion, '개념:정의');
+  for (const empty of ['', '기준:내용', '[]', '[   ]', '[미완성:기준', '[a:b]', '** **', '**[미완성:기준**', '**열고 닫지 않음']) {
     assert.equal(sessionMemo.createSessionMemoRecord(empty).classificationCriterion, null);
   }
 });
@@ -282,9 +292,9 @@ test('one subject classification retains column order and does not combine extra
 test('subject classifications stay separate after editing and reloading stored session memos', () => {
   const data = new Map();
   const storage = { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) };
-  sessionMemo.writeSessionMemo('structure', '[대상:구성요소:기능]', storage);
-  sessionMemo.writeSessionMemo('language', '[외국어표기;한국어의미]', storage);
-  sessionMemo.writeSessionMemo('structure', '[대상:구성요소:작동원리]', storage);
+  sessionMemo.writeSessionMemo('structure', '**[대상:구성요소:기능]**', storage);
+  sessionMemo.writeSessionMemo('language', '**[외국어표기;한국어의미]**', storage);
+  sessionMemo.writeSessionMemo('structure', '**[대상:구성요소:작동원리]**', storage);
   const loaded = sessionMemo.readSessionMemoRecords(storage);
   assert.equal(loaded.structure.classificationCriterion, '대상:구성요소:작동원리');
   assert.equal(loaded.language.classificationCriterion, '외국어표기;한국어의미');
@@ -1412,15 +1422,15 @@ test('empty classification fields keep their positions and grouped labels do not
 });
 
 test('the outer bracketed session criterion survives nested logical labels and persisted reloads', () => {
-  const text = '목적 [대상:[원인=조건]:예시] 기타 [다른:기준]';
+  const text = '목적 **[대상:[원인=조건]:예시]** 기타 [다른:기준]';
   const storageData = new Map();
   const storage = { getItem: key => storageData.get(key) ?? null, setItem: (key, value) => storageData.set(key, value) };
   sessionMemo.writeSessionMemo('first', text, storage);
   const record = sessionMemo.readSessionMemoRecords(storage).first;
   assert.equal(record.classificationCriterion, '대상:[원인=조건]:예시');
   assert.equal(record.text, text);
-  assert.equal(sessionMemo.createSessionMemoRecord('[] [대상:설명]').classificationCriterion, '대상:설명');
-  assert.equal(sessionMemo.createSessionMemoRecord('[미완성 [대상:설명]').classificationCriterion, null);
+  assert.equal(sessionMemo.createSessionMemoRecord('**[] [대상:설명]**').classificationCriterion, '대상:설명');
+  assert.equal(sessionMemo.createSessionMemoRecord('**[미완성 [대상:설명]**').classificationCriterion, null);
 });
 
 test('question content displays the target classification before reveal and the answer only afterward', () => {
@@ -7240,7 +7250,7 @@ test('grouping brackets are ( ): they make the same questions as the old [ ] gro
   // [ ]는 분류 기준이고 ( )는 기준이 되지 않는다
   assert.deepEqual(splitTitleCriteria('[개념:정의] 삼각형'), { head: '삼각형', criteria: ['개념:정의'] });
   assert.deepEqual(splitTitleCriteria('(개념:정의) 삼각형'), { head: '(개념:정의) 삼각형', criteria: [] });
-  assert.equal(sessionMemo.createSessionMemoRecord('(a:b) [대상:설명]').classificationCriterion, '대상:설명');
+  assert.equal(sessionMemo.createSessionMemoRecord('**(a:b) [대상:설명]**').classificationCriterion, '대상:설명');
 });
 
 test('the symbol bar offers ( ) for grouping and puts the cursor between the parentheses', () => {
@@ -10976,13 +10986,13 @@ test('28일 버그: 학습량 변경으로 넣은 기록은 과목을 다 끝내
 
 test('29일: 세션 메모의 [a]:[b]는 [a:b]와 같은 분류기준이고, 밑 노트 c;d의 문제에 a · b 이름으로 들어간다', () => {
   const { createSessionMemoRecord } = loadSource('utils/sessionMemo.ts');
-  assert.equal(createSessionMemoRecord('[a]:[b] 세션').classificationCriterion, 'a:b');
-  assert.equal(createSessionMemoRecord('[a] : [b] ; [c] 세션').classificationCriterion, 'a:b;c');
-  assert.equal(createSessionMemoRecord('[a:b] 세션').classificationCriterion, 'a:b');
-  assert.equal(createSessionMemoRecord('[a] 세션 [b]').classificationCriterion, 'a', 'brackets not joined by : ; < stay apart');
+  assert.equal(createSessionMemoRecord('**[a]:[b]** 세션').classificationCriterion, 'a:b');
+  assert.equal(createSessionMemoRecord('**[a] : [b] ; [c]** 세션').classificationCriterion, 'a:b;c');
+  assert.equal(createSessionMemoRecord('**[a:b]** 세션').classificationCriterion, 'a:b');
+  assert.equal(createSessionMemoRecord('**[a] 세션 [b]**').classificationCriterion, 'a', 'brackets not joined by : ; < stay apart');
   const { buildReviewQuestions, getReviewQuestionSentence } = questionBuilder;
   const q = buildReviewQuestions('c;d').questions.find(item => item.kind === 'direct');
-  assert.equal(getReviewQuestionSentence(createSessionMemoRecord('[a]:[b]').classificationCriterion, q).statement, 'a ‘c’의 b은(는)?');
+  assert.equal(getReviewQuestionSentence(createSessionMemoRecord('**[a]:[b]**').classificationCriterion, q).statement, 'a ‘c’의 b은(는)?');
 });
 
 test('29일: 토글 제목의 형식 # — 아래 줄을 # 자리에 넣어 읽는다(A: # · A: # :B · A;(#) · A;[#]), 제목 자신은 문제도 자리도 아니다', () => {
@@ -13278,4 +13288,17 @@ test('12월 19일 실제 사이트 점검: 주소 속 // 는 줄 구분이 아�
   assert.match(editor, /if \(event\.target !== event\.currentTarget\) return;/);
   const summary = fs.readFileSync(path.resolve(__dirname, '../components/TodaySummary.tsx'), 'utf8');
   assert.match(summary, /\/\[가-힣\]\/\.test\(value\) \? 'text-\[20px\]/);
+});
+
+test('12월 19일: 세션 노트는 ** 안만 분류기준 — 예전 글은 한 번 ** 로 감싸 옮기고, 편집칸은 ** 안만 논리어 색', () => {
+  const memo = loadSource('utils/sessionMemo.ts');
+  assert.equal(memo.migrateLegacySessionMemo('[대상:부품]\n오늘은 엔진 위주'), '**[대상:부품]**\n오늘은 엔진 위주');
+  assert.equal(memo.migrateLegacySessionMemo('메모 [a]:[b] 끝'), '메모 **[a]:[b]** 끝');
+  assert.equal(memo.migrateLegacySessionMemo('**[이미]** [다른]'), '**[이미]** [다른]');
+  assert.equal(memo.migrateLegacySessionMemo('그냥 메모 https://example.com'), '그냥 메모 https://example.com');
+  assert.equal(memo.createSessionMemoRecord('**[대상:부품]**\n[참고] https://example.com 메모:글').classificationCriterion, '대상:부품');
+  const editor = fs.readFileSync(path.resolve(__dirname, '../components/MemoColorTextarea.tsx'), 'utf8');
+  assert.match(editor, /sessionStarSpans\(mirrorText\)/);
+  const logger = fs.readFileSync(path.resolve(__dirname, '../components/SessionLogger.tsx'), 'utf8');
+  assert.match(logger, /logicOnlyInStars\n/);
 });
