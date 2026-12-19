@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import type { SubjectChapter } from '../types';
 import { chapterKey } from '../utils/subjectChapters';
 
@@ -26,14 +26,28 @@ export const ChapterIntroFields: React.FC<{
           return (
             <label key={key} className="flex items-start gap-2">
               <span className="mt-1.5 w-[6.5rem] shrink-0 rounded-md bg-indigo-50 px-2 py-1 text-center text-[13px] font-black text-indigo-700">{label} {word}</span>
-              <textarea data-testid={`${testIdPrefix}-${key}`} rows={Math.min(4, Math.max(1, (intros[key] ?? '').split('\n').length))} value={intros[key] ?? ''}
-                placeholder="예: 1단원 세포의 구조"
-                onChange={event => onChange({ ...intros, [key]: event.target.value })}
-                className="min-h-[2.25rem] w-full resize-y rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[15px] font-bold text-slate-800 outline-none focus:ring-4 focus:ring-indigo-500/10" />
+              <GrowingTextarea testId={`${testIdPrefix}-${key}`} value={intros[key] ?? ''}
+                onChange={value => onChange({ ...intros, [key]: value })} />
             </label>
           );
         })}
       </div>
     </div>
+  );
+};
+
+/** 쓴 만큼 늘어나는 칸(줄바꿈 · 좁은 화면에서 접힌 줄까지). 12월 19일 점검: 폰에서 긴 주소가 접히면 칸 안에서 위가 잘려 보였다 */
+const GrowingTextarea: React.FC<{ testId: string; value: string; onChange: (value: string) => void }> = ({ testId, value, onChange }) => {
+  const field = useRef<HTMLTextAreaElement | null>(null);
+  useLayoutEffect(() => {
+    const element = field.current;
+    if (!element) return;
+    element.style.height = 'auto';
+    element.style.height = `${element.scrollHeight + 2}px`;
+  }, [value]);
+  return (
+    <textarea ref={field} data-testid={testId} rows={1} value={value} placeholder="예: 1단원 세포의 구조"
+      onChange={event => onChange(event.target.value)}
+      className="min-h-[2.25rem] w-full resize-none overflow-hidden rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[15px] font-bold text-slate-800 outline-none focus:ring-4 focus:ring-indigo-500/10" />
   );
 };

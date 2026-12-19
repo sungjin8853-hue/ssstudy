@@ -1,4 +1,4 @@
-import { FollowUpSubject, Subject, StudyLog } from '../types';
+import { FollowUpSubject, Subject, SubjectChapter, StudyLog } from '../types';
 import { chaptersPageCount, endPageForSolved, getCurrentChapter, getSubjectChapters, nextPageAfter, pageAtCount, pagesThrough } from './subjectChapters';
 
 export const WEEKDAYS = [
@@ -494,6 +494,21 @@ export const calculateFreshWeekdayPagePlan = (subject: Subject, remainingPages: 
   return coverDeadline(plan, selectedDays, planningPages, diffDays, from);
 };
 
+/**
+ * 12월 19일 점검: 계획을 세는 첫날. 시작 날짜(planResetDate)가 오늘보다 뒤면(아직 시작 전) 그날, 아니면 지금.
+ * 시작 전 과목을 오늘부터 나누면 시작 전 날들까지 몫으로 쳐서 시작한 뒤 하루 양이 모자랐다(마감 일주일 전에 몰렸다).
+ */
+export const getPlanCountStart = (subject: Pick<Subject, 'planResetDate'>, now = new Date()) => {
+  const todayKey = getLocalDateKey(now);
+  return subject.planResetDate && subject.planResetDate > todayKey ? parseStudyDate(subject.planResetDate) : now;
+};
+
+/** 새로 나눈 요일별 페이지: 남은 양을 계획 첫날(getPlanCountStart)부터 마감까지 나눈다 */
+export const freshWeekdayPagePlan = (subject: Subject, remainingPages = getSubjectRemainingPageCount(subject), now = new Date()) => {
+  const from = getPlanCountStart(subject, now);
+  return calculateFreshWeekdayPagePlan(subject, remainingPages, getDiffDays(subject.targetDate, from), from);
+};
+
 export const getWeekdayPagePlan = (subject: Subject, remainingPages: number, diffDays: number, from = new Date()) => {
   const selectedDays = normalizeWeekdays(subject.scheduledWeekdays);
   // 마감이 일주일 안이면 저장된 요일별 페이지와 상관없이 남은 요일에 같은 몫으로 나눈다(전과 같다)
@@ -723,9 +738,13 @@ export const withPlanRestart = (previous: Subject | undefined, rawNext: Subject,
   const next = pagesChanged && rawNext.planStageId === previous.planStageId
     ? { ...rawNext, planStageId: getActiveSubjectStage(rawNext)?.id ?? rawNext.id }
     : rawNext;
+  // 단원은 범위만 본다(12월 19일 점검: 노트 처음 글만 고쳐도 계획이 오늘부터 새로 시작됐다)
+  const ranges = (chapters?: SubjectChapter[]) => chapters?.map(item => [item.startPage, item.endPage]) ?? null;
   const key = (subject: Subject) => JSON.stringify([
     normalizeWeekdays(subject.scheduledWeekdays), cleanWeekdayPagePlan(subject.scheduledWeekdayPages || {}, subject.scheduledWeekdays),
-    subject.targetDate, subject.startPage, subject.totalPages, subject.chapters ?? null, subject.followUpSubjects?.map(item => [item.id, item.startPage, item.endPage]) ?? null
+    subject.targetDate, subject.startPage, subject.totalPages, ranges(subject.chapters), subject.followUpSubjects?.map(item => [item.id, item.startPage, item.endPage]) ?? null
   ]);
+  // 아직 시작 전(시작 날짜가 오늘보다 뒤)이면 고쳐도 시작 날짜를 그대로 둔다: 계획은 그날부터다(12월 19일 점검: 고치면 시작 날짜가 오늘로 바뀌어 바로 학습 실행에 나왔다)
+  if (next.planResetDate && next.planResetDate > todayKey) return next;
   return key(previous) === key(next) || next.planResetDate === todayKey ? next : { ...next, planResetDate: todayKey };
 };

@@ -12156,7 +12156,7 @@ test('9일: 복습 포함 · 제외는 측정 뒤 학습량 입력 창에서 고
   assert.ok(rule.includes("if (isSubjectReviewDisabled || activeReviewRun) return 'skipAll';"));
   // 12일: 다른 과목의 복습과목으로 이어 둔 과목도 따로 잴 때는 노트 규칙 그대로다(전처럼 처음부터 제외로 고르지 않는다)
   assert.ok(!rule.includes('reviewSubjectIdSet') && !logger.includes('복습과목이라 제외로 골라 두었어요.'));
-  assert.ok(rule.includes("if (splitSessionMemo().savedMemo.trim()) return 'include';") && rule.includes("return sessionHasReviewSubjects ? 'skipBasic' : 'skipAll';"),
+  assert.ok(rule.includes("const written = splitSessionMemo().savedMemo;") && rule.includes("if ((intro ? written.replace(intro, '') : written).trim()) return 'include';") && rule.includes("return sessionHasReviewSubjects ? 'skipBasic' : 'skipAll';"),
     'an empty note leaves out only the basic review when there are review subjects');
   assert.ok(/if \(step === 'pages'\) setReviewChoice\(defaultReviewChoice\(\)\);/.test(logger), 'chosen again each time the record window opens');
   // 제외를 한 번 누르면 기본 복습만, 한 번 더 누르면 복습과목까지(복습과목이 없으면 그냥 제외)
@@ -12423,7 +12423,7 @@ test('12일 fix-123: "기본 복습 늘 넣기" picks 복습 포함 even with an
   const logger = fs.readFileSync(path.join(__dirname, '..', 'components/SessionLogger.tsx'), 'utf8');
   const rule = logger.slice(logger.indexOf('const defaultReviewChoice = ()'), logger.indexOf('const pressSkipReview'));
   assert.ok(rule.indexOf("if (selectedSubject?.alwaysBasicReview) return 'include';") > rule.indexOf("if (isSubjectReviewDisabled || activeReviewRun) return 'skipAll';"));
-  assert.ok(rule.indexOf("if (selectedSubject?.alwaysBasicReview) return 'include';") < rule.indexOf("savedMemo.trim()"));
+  assert.ok(rule.indexOf("if (selectedSubject?.alwaysBasicReview) return 'include';") < rule.indexOf("written).trim()"));
   const planner = fs.readFileSync(path.join(__dirname, '..', 'components/SubjectPlanner.tsx'), 'utf8');
   assert.ok(planner.includes('...(alwaysBasicReview ? { alwaysBasicReview: true } : {})'));
   const settings = fs.readFileSync(path.join(__dirname, '..', 'components/Analytics.tsx'), 'utf8');
@@ -13022,4 +13022,58 @@ test('12월 19일: 계획의 학습일당 페이지 · 목표 완료 날짜 · �
   assert.match(planner, /data-testid="new-plan-per-day"/);
   assert.match(planner, /data-testid="new-plan-equation"/);
   assert.match(planner, /createNewStudyPlan\(name, startPage, effectivePages, date,/);
+});
+
+test('12월 19일 점검: 시작 전 과목은 시작 날짜부터 나누고, 계획 갱신 · 고치기에도 시작 날짜가 남는다', () => {
+  const schedule = loadSource('utils/schedule.ts');
+  const subject = { id: 'K', name: '생물', startPage: 1, totalPages: 100, completedPages: 0, targetDate: '2027-01-15', planResetDate: '2027-01-04',
+    scheduledWeekdays: [1, 2, 3, 4, 5], isRequired: true, reviewSubjectIds: [], followUpSubjects: [] };
+  const now = new Date(2026, 11, 21, 9);
+  assert.equal(schedule.getLocalDateKey(schedule.getPlanCountStart(subject, now)), '2027-01-04');
+  assert.equal(schedule.getLocalDateKey(schedule.getPlanCountStart({ planResetDate: '2026-12-01' }, now)), '2026-12-21');
+  // 1월 4일~15일 월~금 10일에 100쪽 → 하루 10쪽(전에는 오늘부터 나눠 5쪽이었다)
+  const plan = schedule.freshWeekdayPagePlan(subject, 100, now);
+  assert.deepEqual([1, 2, 3, 4, 5].map(day => plan[day]), [10, 10, 10, 10, 10]);
+  // 노트 처음 글만 고치면 계획을 새로 시작하지 않는다
+  const started = { ...subject, planResetDate: '2026-12-15', chapters: [{ startPage: 1, endPage: 50 }] };
+  const introOnly = { ...started, chapters: [{ startPage: 1, endPage: 50, noteIntro: '1단원' }] };
+  assert.equal(schedule.withPlanRestart(started, introOnly, '2026-12-21').planResetDate, '2026-12-15');
+  assert.equal(schedule.withPlanRestart(started, { ...started, chapters: [{ startPage: 1, endPage: 40 }] }, '2026-12-21').planResetDate, '2026-12-21');
+  // 시작 전 과목은 고쳐도 시작 날짜 그대로
+  assert.equal(schedule.withPlanRestart(subject, { ...subject, targetDate: '2027-02-01' }, '2026-12-21').planResetDate, '2027-01-04');
+  const week = fs.readFileSync(path.resolve(__dirname, '../utils/weekPlan.ts'), 'utf8');
+  assert.match(week, /const planResetDate = planned\.planResetDate && planned\.planResetDate > todayKey \? planned\.planResetDate : todayKey;/);
+  assert.match(fs.readFileSync(path.resolve(__dirname, '../components/SubjectPlanner.tsx'), 'utf8'), /scheduledWeekdayPages: freshWeekdayPagePlan\(nextSubject\)/);
+});
+
+test('12월 19일 점검: 미리 넣은 노트 처음 글만 있으면 "쓴 글이 있어 포함"으로 고르지 않는다', () => {
+  const logger = fs.readFileSync(path.resolve(__dirname, '../components/SessionLogger.tsx'), 'utf8');
+  assert.match(logger, /seededIntroRef\.current = intro;/);
+  const rule = logger.slice(logger.indexOf('const defaultReviewChoice = ()'), logger.indexOf('const pressSkipReview'));
+  assert.match(rule, /const intro = seededIntroRef\.current;/);
+  assert.match(rule, /written\.replace\(intro, ''\)/);
+});
+
+test('12월 19일 점검: 주소 속 짝 맞는 괄호는 주소이고 묶음 괄호가 아니다', () => {
+  const { findWebLinks, isBareWebLink } = loadSource('utils/reviewQuote.ts');
+  const { reviewGroups } = loadSource('utils/reviewFieldOverride.ts');
+  const { buildReviewQuestions } = loadSource('utils/reviewQuestions.ts');
+  const line = '참고 https://ko.wikipedia.org/wiki/세포_(생물학) 보기';
+  assert.deepEqual(findWebLinks(line).map(link => link.url), ['https://ko.wikipedia.org/wiki/세포_(생물학)']);
+  assert.equal(reviewGroups(line).closed.size, 0);
+  assert.equal(isBareWebLink('(https://a.com/x(1))'), true);
+  // 괄호로 감싼 주소는 짝 없는 `)`에서 끝난다
+  assert.deepEqual(findWebLinks('광합성:엽록체 (https://example.com/a?b=c)').map(link => link.url), ['https://example.com/a?b=c']);
+  assert.equal(buildReviewQuestions('세포: https://ko.wikipedia.org/wiki/세포_(생물학)').questions.length, 0);
+  const editor = fs.readFileSync(path.resolve(__dirname, '../components/MemoColorTextarea.tsx'), 'utf8');
+  assert.match(editor, /data-web-link-at=\{at\}/);
+  assert.match(editor, /style=\{linkPos \? \{ top: linkPos\.top, left: linkPos\.left \} : undefined\}/);
+});
+
+test('12월 19일 점검: 복습 뒤 쪽 노트는 줄마다 격자 한 칸이다', () => {
+  const summary = fs.readFileSync(path.resolve(__dirname, '../components/ReviewNoteSummary.tsx'), 'utf8');
+  assert.match(summary, /parentId \? \(flat \? 'ml-4' : 'ml-4 mt-2'\) : \(flat \? '' : 'mt-3'\)/);
+  assert.match(summary, /compact=\{flat\}/);
+  const pages = fs.readFileSync(path.resolve(__dirname, '../components/ReviewNotePages.tsx'), 'utf8');
+  assert.ok(!/className="py-1"/.test(pages));
 });

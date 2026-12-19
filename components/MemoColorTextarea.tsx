@@ -90,6 +90,20 @@ export const MemoColorTextarea = forwardRef<HTMLTextAreaElement, Props>(function
     const link = start === end ? findWebLinks(element.value).find(range => start >= range.start && start <= range.end) ?? null : null;
     setCaretLink(previous => (previous?.start === link?.start && previous?.href === link?.href ? previous : link));
   };
+  // 12월 19일 점검: 링크 열기 단추는 그 주소 바로 아래에 띄운다(긴 노트에서 맨 위 오른쪽에 뜨면 폰에서는 화면 밖이라 안 보였다)
+  const [linkPos, setLinkPos] = useState<{ top: number; left: number } | null>(null);
+  const placeLinkButton = () => {
+    const box = mirror.current;
+    if (!caretLink || !box) { setLinkPos(null); return; }
+    const span = Array.from(box.querySelectorAll<HTMLElement>('[data-web-link-at]'))
+      .find(element => { const at = Number(element.dataset.webLinkAt); return at >= caretLink.start && at < caretLink.end; });
+    if (!span) { setLinkPos(null); return; }
+    const width = field.current?.offsetWidth ?? 0;
+    setLinkPos({
+      top: span.offsetTop - box.scrollTop + span.offsetHeight + 2,
+      left: Math.max(0, Math.min(span.offsetLeft - box.scrollLeft, width - 230))
+    });
+  };
   const hasGhosts = !!ghosts?.length && storedValue !== undefined;
   const showColors = (colorColons || hasGhosts) && !!value;
   const syncMirror = () => {
@@ -101,6 +115,7 @@ export const MemoColorTextarea = forwardRef<HTMLTextAreaElement, Props>(function
     mirror.current.scrollTop = field.current.scrollTop;
     mirror.current.scrollLeft = field.current.scrollLeft;
   };
+  useLayoutEffect(() => { placeLinkButton(); }, [caretLink, value]);
   useLayoutEffect(() => {
     syncMirror();
     if (!field.current || !showColors) return;
@@ -122,6 +137,7 @@ export const MemoColorTextarea = forwardRef<HTMLTextAreaElement, Props>(function
       style={showColors ? { ...props.style, color: 'transparent', caretColor: dark ? '#fff1f2' : '#1e293b' } : props.style}
       onScroll={event => {
         syncMirror();
+        placeLinkButton();
         props.onScroll?.(event);
       }}
       onSelect={event => { checkCaret(event.currentTarget); props.onSelect?.(event); }}
@@ -132,7 +148,8 @@ export const MemoColorTextarea = forwardRef<HTMLTextAreaElement, Props>(function
       <button type="button" data-testid="open-web-link" title={caretLink.href}
         onMouseDown={event => event.preventDefault()}
         onClick={event => { event.stopPropagation(); openWebLink(caretLink.href); }}
-        className="absolute right-1.5 top-1.5 z-20 flex max-w-[70%] items-center gap-1 rounded-lg border border-indigo-300 bg-white/95 px-2.5 py-1 text-xs font-black text-indigo-800 shadow-sm hover:bg-indigo-50">
+        style={linkPos ? { top: linkPos.top, left: linkPos.left } : undefined}
+        className={`absolute z-20 flex max-w-[70%] items-center gap-1 rounded-lg border border-indigo-300 bg-white/95 px-2.5 py-1 text-xs font-black text-indigo-800 shadow-sm hover:bg-indigo-50 ${linkPos ? '' : 'right-1.5 top-1.5'}`}>
         <span aria-hidden="true">↗</span>
         <span className="truncate">링크 열기 · {caretLink.url.replace(/^https?:\/\//i, '').split('/')[0]}</span>
       </button>
@@ -140,10 +157,15 @@ export const MemoColorTextarea = forwardRef<HTMLTextAreaElement, Props>(function
     {showColors && (
       <div ref={mirror} aria-hidden="true" className={`${props.className || ''} pointer-events-none absolute inset-0 whitespace-pre-wrap break-words`}
         style={{ ...props.style, height: '100%', width: '100%', margin: 0, background: 'transparent', borderColor: 'transparent', overflow: 'hidden', overflowWrap: 'break-word', resize: 'none' }}>
-        {mirrorParts.map((part, index) => {
-          const node = drawPart(part, index);
-          return part.link ? <span key={index} data-web-link-mark="true" style={{ textDecoration: 'underline', textDecorationColor: dark ? '#a5b4fc' : '#6366f1', textUnderlineOffset: 3 }}>{node}</span> : node;
-        })}
+        {(() => {
+          let offset = 0;
+          return mirrorParts.map((part, index) => {
+            const at = offset;
+            offset += part.text.length;
+            const node = drawPart(part, index);
+            return part.link ? <span key={index} data-web-link-mark="true" data-web-link-at={at} style={{ textDecoration: 'underline', textDecorationColor: dark ? '#a5b4fc' : '#6366f1', textUnderlineOffset: 3 }}>{node}</span> : node;
+          });
+        })()}
         {'\u200b'}
       </div>
     )}

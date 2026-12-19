@@ -6,6 +6,8 @@ import { getPageLabel } from './pageLabel';
 import { getNextReviewIntervalMs, INITIAL_REVIEW_DELAY_MS } from './review';
 import {
   calculateFreshWeekdayPagePlan,
+  freshWeekdayPagePlan,
+  getPlanCountStart,
   cleanWeekdayPagePlan,
   getActiveSubjectStage,
   getAllSubjectReviewIds,
@@ -270,14 +272,14 @@ export const withFreshWeekPlan = (subject: Subject): Subject => ({
   planStageId: currentPlanStageId(subject),
   scheduledWeekdayWeights: undefined,
   scheduledWeekdayRemainderDay: undefined,
-  scheduledWeekdayPages: calculateFreshWeekdayPagePlan(subject, getSubjectRemainingPageCount(subject), getDiffDays(subject.targetDate))
+  scheduledWeekdayPages: freshWeekdayPagePlan(subject)
 });
 
 /** 요일별 페이지를 직접 고친 과목인가: 저장된 요일별 페이지가 자동 배분과 다르면 직접 정한 것으로 본다 */
 export const hasCustomWeekdayPages = (subject: Subject): boolean => {
   const stored = subject.scheduledWeekdayPages || {};
   if (Object.keys(stored).length === 0) return false;
-  const fresh = calculateFreshWeekdayPagePlan(subject, getSubjectRemainingPageCount(subject), getDiffDays(subject.targetDate));
+  const fresh = freshWeekdayPagePlan(subject);
   return normalizeWeekdays(subject.scheduledWeekdays).some(day => Math.max(0, Math.round(Number(stored[day]) || 0)) !== (fresh[day] || 0));
 };
 
@@ -295,12 +297,15 @@ export const resolveSavedWeekdayPages = (subject: Subject, next: Subject, edited
     if (hasCustomWeekdayPages(subject)) return cleanWeekdayPagePlan(subject.scheduledWeekdayPages || {}, next.scheduledWeekdays);
     if (Object.keys(subject.scheduledWeekdayPages || {}).length > 0) return { ...subject.scheduledWeekdayPages };
   }
-  return calculateFreshWeekdayPagePlan(next, getSubjectRemainingPageCount(next), getDiffDays(next.targetDate));
+  return freshWeekdayPagePlan(next);
 };
 
 /* ───────────── 요일별 페이지(과목의 페이지 단위로 조정) ───────────── */
 
-const currentWeekdayPlan = (subject: Subject) => getWeekdayPagePlan(subject, getSubjectRemainingPageCount(subject), getDiffDays(subject.targetDate));
+const currentWeekdayPlan = (subject: Subject) => {
+  const from = getPlanCountStart(subject);
+  return getWeekdayPagePlan(subject, getSubjectRemainingPageCount(subject), getDiffDays(subject.targetDate, from), from);
+};
 
 /**
  * 한 요일의 페이지를 amount(기본 1)만큼 늘이거나(direction 1) 줄인다(최소 0). 쉬는 요일은 그대로.
@@ -314,10 +319,9 @@ export const stepWeekdayPages = (subject: Subject, dayId: number, direction: 1 |
   // 지금 요일별 페이지의 비율 그대로 계획 합계에 맞춘 값에서 시작한다(합계가 이미 맞으면 지금 값 그대로)
   const plan = cleanWeekdayPagePlan(currentWeekdayPlan(subject), days);
   const remaining = getSubjectRemainingPageCount(subject);
-  const diffDays = getDiffDays(subject.targetDate);
-  const fresh = cleanWeekdayPagePlan(calculateFreshWeekdayPagePlan(subject, remaining, diffDays), days);
+  const fresh = cleanWeekdayPagePlan(freshWeekdayPagePlan(subject, remaining), days);
   // 한 주 합계(계획)는 요일 나눔과 상관없이 같은 값이어야 누를 때마다 흔들리지 않는다: 같은 몫으로 나눈 계획의 합계
-  const evenPlan = cleanWeekdayPagePlan(calculateFreshWeekdayPagePlan({ ...subject, scheduledWeekdayPages: undefined }, remaining, diffDays), days);
+  const evenPlan = cleanWeekdayPagePlan(freshWeekdayPagePlan({ ...subject, scheduledWeekdayPages: undefined }, remaining), days);
   const target = days.reduce((sum, day) => sum + evenPlan[day], 0);
   const next = days.reduce((sum, day) => sum + plan[day], 0) === target ? plan : fresh;
   next[dayId] = Math.max(0, Math.min(target, (next[dayId] || 0) + direction * amount));
@@ -351,7 +355,7 @@ export const toggleStudyWeekday = (subject: Subject, dayId: number): Subject => 
   // 새로 켠 요일에는 저장된 값이 없어야 평균으로 시작한다(끄면서 남은 0이 몫이 되지 않게)
   const kept = cleanWeekdayPagePlan(currentWeekdayPlan(subject), days.filter(day => ordered.includes(day)));
   const base: Subject = { ...subject, scheduledWeekdays: ordered, scheduledWeekdayPages: kept };
-  return { ...base, planStageId: currentPlanStageId(base), scheduledWeekdayPages: cleanWeekdayPagePlan(calculateFreshWeekdayPagePlan(base, getSubjectRemainingPageCount(base), getDiffDays(base.targetDate)), ordered) };
+  return { ...base, planStageId: currentPlanStageId(base), scheduledWeekdayPages: cleanWeekdayPagePlan(freshWeekdayPagePlan(base), ordered) };
 };
 
 /* ───────────── 요일별 공부 시간(계획은 시간으로 세우고, 실제 할당은 페이지) ───────────── */
@@ -456,11 +460,13 @@ export const withPlanTimes = (subjects: Subject[], logs: StudyLog[], subject: Su
  */
 export const replanSubject = (subjects: Subject[], logs: StudyLog[], subject: Subject, todayKey = getLocalDateKey()): Subject => {
   const planned = withPlanTimes(subjects, logs, subject);
+  // 12월 19일 점검: 아직 시작 전(시작 날짜가 오늘보다 뒤)인 과목은 시작 날짜를 그대로 두고 그날부터 나눈다(전에는 오늘로 바뀌어 바로 학습 실행에 나왔다)
+  const planResetDate = planned.planResetDate && planned.planResetDate > todayKey ? planned.planResetDate : todayKey;
+  const restarted = { ...planned, planResetDate };
   return {
-    ...planned,
-    planResetDate: todayKey,
+    ...restarted,
     planStageId: currentPlanStageId(planned),
-    scheduledWeekdayPages: calculateFreshWeekdayPagePlan(planned, getSubjectRemainingPageCount(planned), getDiffDays(planned.targetDate))
+    scheduledWeekdayPages: freshWeekdayPagePlan(restarted, getSubjectRemainingPageCount(planned), parseStudyDate(todayKey))
   };
 };
 

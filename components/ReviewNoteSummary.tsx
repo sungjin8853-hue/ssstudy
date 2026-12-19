@@ -22,7 +22,7 @@ export function getMaskedNoteSpans(questions: NoteQuestion[], maskedKeys: Set<st
   return masks;
 }
 
-const RecallAnswer: React.FC<{ answer: string }> = ({ answer }) => {
+const RecallAnswer: React.FC<{ answer: string; compact?: boolean }> = ({ answer, compact = false }) => {
   const [revealed, setRevealed] = useState(false);
   return <button
     type="button"
@@ -33,7 +33,8 @@ const RecallAnswer: React.FC<{ answer: string }> = ({ answer }) => {
     onClick={() => setRevealed(previous => !previous)}
     className={revealed
       ? 'inline max-w-full cursor-pointer whitespace-pre-wrap break-words rounded-sm text-left align-baseline hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500'
-      : 'mx-1 inline-block h-7 w-24 cursor-pointer rounded-md border-b-2 border-slate-400 bg-slate-100 align-middle transition-colors hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500'}
+      // compact: 격자 종이 위(한 줄 28px)에서 줄 높이를 늘리지 않게 낮게
+      : `mx-1 inline-block ${compact ? 'h-[22px]' : 'h-7'} w-24 cursor-pointer rounded-md border-b-2 border-slate-400 bg-slate-100 align-middle transition-colors hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500`}
   >{revealed ? answer : null}</button>;
 };
 
@@ -54,14 +55,15 @@ export const ReviewNoteSummary: React.FC<{ memo: string; maskedKeys?: string[]; 
     merged.forEach(range => {
       result.push(<LinkText key={`t:${cursor}`} text={text.slice(cursor, range.start)} />);
       const answer = text.slice(range.start, range.end);
-      result.push(<RecallAnswer key={`${nodeId}:${range.start}:${range.end}:${answer}`} answer={answer} />);
+      result.push(<RecallAnswer key={`${nodeId}:${range.start}:${range.end}:${answer}`} answer={answer} compact={flat} />);
       cursor = range.end;
     });
     result.push(<LinkText key={`t:${cursor}`} text={text.slice(cursor)} />);
     return result;
   };
   const renderChildren = (parentId: string | null): React.ReactNode => nodes.filter(node => node.parentId === parentId).map(node => (
-    <div key={node.id} className={parentId ? 'ml-4 mt-2' : 'mt-3'}>
+    // flat: 줄 사이를 띄우지 않는다(격자 한 칸 = 한 줄, 12월 19일 점검: 띄우면 줄이 격자에서 밀려 쪽 경계에서 잘렸다)
+    <div key={node.id} className={parentId ? (flat ? 'ml-4' : 'ml-4 mt-2') : (flat ? '' : 'mt-3')}>
       <div className={`whitespace-pre-wrap break-words ${node.type === 'toggle' ? 'font-bold' : ''}`}>
         {node.type === 'toggle' && <span aria-hidden="true" className="mr-2 text-slate-400">▾</span>}
         {renderText(node.id, node.text)}
@@ -69,6 +71,6 @@ export const ReviewNoteSummary: React.FC<{ memo: string; maskedKeys?: string[]; 
       {renderChildren(node.id)}
     </div>
   ));
-  if (flat) return <div data-review-note-summary="flat" className="text-[17px] leading-7 text-slate-800 [&>div:first-child]:mt-0">{renderChildren(null)}</div>;
+  if (flat) return <div data-review-note-summary="flat" className="text-[17px] leading-7 text-slate-800">{renderChildren(null)}</div>;
   return <div data-review-note-summary="true" className="max-h-[55vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 text-lg leading-relaxed text-slate-800">{renderChildren(null)}</div>;
 };

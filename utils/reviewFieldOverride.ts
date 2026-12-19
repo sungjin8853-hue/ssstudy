@@ -1,6 +1,6 @@
 import { isReviewSlash } from './reviewSlash';
 import { isRelationMark } from './noteShorthand';
-import { reviewQuoteMarks } from './reviewQuote';
+import { findWebLinks, reviewQuoteMarks } from './reviewQuote';
 export interface ReviewFieldOverride {
   label: string;
   start: number;
@@ -78,12 +78,16 @@ export const reviewGroups = (text: string): ReviewGroups => {
   const closed = new Map<number, number>();
   const skip = new Map<number, number>();
   let stack: number[] = [];
+  // 12월 19일 점검: 웹 주소 속 괄호(`…/세포_(생물학)`)는 묶음 괄호가 아니다
+  const linkEnd = new Map(findWebLinks(text).map(link => [link.start, link.end]));
   const endLine = (at: number) => {
     const lineEnd = text.indexOf('\n', at);
     stack.forEach(open => skip.set(open, (lineEnd < 0 ? text.length : lineEnd) - 1));
     stack = [];
   };
   for (let index = 0; index < text.length; index += 1) {
+    const link = linkEnd.get(index);
+    if (link !== undefined) { index = link - 1; continue; }
     const character = text[index];
     const override = character === ':' || character === ';' || character === '<' ? readReviewFieldOverride(text, index + 1) : undefined;
     if (override) { index = override.end - 1; continue; }

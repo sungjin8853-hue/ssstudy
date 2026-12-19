@@ -17,6 +17,7 @@ import { DEFAULT_PAGE_LABEL, getPageLabel, MAX_PAGE_LABEL_LENGTH, normalizePageL
 import { DAY_MS, estimateReviewSubjectCompletion, estimateStageSchedule, formatEstimatedDate, SubjectStage } from '../utils/completionEstimate';
 import {
   calculateFreshWeekdayPagePlan,
+  freshWeekdayPagePlan,
   calculateWeeklyRequiredPages,
   getPlanRemainingScale,
   getDiffDays,
@@ -321,11 +322,7 @@ export const Analytics: React.FC<Props> = ({
 
       return {
         ...nextSubject,
-        scheduledWeekdayPages: calculateFreshWeekdayPagePlan(
-          nextSubject,
-          getSubjectRemainingPageCount(nextSubject),
-          getDiffDays(nextSubject.targetDate)
-        )
+        scheduledWeekdayPages: freshWeekdayPagePlan(nextSubject)
       };
     });
 
@@ -447,11 +444,7 @@ export const Analytics: React.FC<Props> = ({
     return {
       ...planned,
       planStageId: currentPlanStageId(planned),
-      scheduledWeekdayPages: calculateFreshWeekdayPagePlan(
-        planned,
-        getSubjectRemainingPageCount(planned),
-        getDiffDays(planned.targetDate)
-      )
+      scheduledWeekdayPages: freshWeekdayPagePlan(planned)
     };
   };
 

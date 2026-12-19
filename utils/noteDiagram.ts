@@ -5,7 +5,7 @@ import { isReviewSequenceSeparator } from './reviewMemoLogic';
 import { isReviewSlash } from './reviewSlash';
 import { matchingBracket, parseMemberList } from './setExpression';
 import { isNoteShorthandOn, relationClass, relationMarks } from './noteShorthand';
-import { quotedMarkCuts, reviewQuotes } from './reviewQuote';
+import { findWebLinks, quotedMarkCuts, reviewQuotes } from './reviewQuote';
 import { normalizeNotePunctuation } from './notePunctuation';
 import { blankOpenLogic, expandOpenLines, openTailOf } from './noteOpenTail';
 import { expandNestLines, expandSlashLines } from './noteNest';
@@ -440,7 +440,11 @@ export type LogicNode =
 const matchPairs = (text: string): Map<number, number> => {
   const ends = new Map<number, number>();
   const stack: Array<{ open: string; index: number }> = [];
+  // 웹 주소 속 괄호는 묶음이 아니다(12월 19일 점검)
+  const linkEnd = new Map(findWebLinks(text).map(link => [link.start, link.end]));
   for (let index = 0; index < text.length; index += 1) {
+    const link = linkEnd.get(index);
+    if (link !== undefined) { index = link - 1; continue; }
     const character = text[index];
     if (character === '[' || character === '(') stack.push({ open: character, index });
     else if (character === ']' || character === ')') {

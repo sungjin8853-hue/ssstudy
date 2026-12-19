@@ -992,6 +992,8 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
   // 이어 쓰는 노트지: 학습을 시작할 때 이어 붙여 채운 기록들과, 저장할 때 고쳐진 이전 기록의 노트
   const sheetPartsRef = useRef<SheetPart[]>([]);
   const sheetUpdatesRef = useRef<SheetUpdate[]>([]);
+  // 12월 19일 점검: 이번 측정을 시작할 때 미리 넣은 단원의 노트 처음 글(내가 쓴 글로 치지 않는다)
+  const seededIntroRef = useRef<string | null>(null);
   const [colorMemoColons, setColorMemoColons] = useState(() => localStorage.getItem('swp_memo_colon_colors') !== 'false');
   const [isReviewNotePanelOpen, setIsReviewNotePanelOpen] = useState(false);
   const [showNoteTutorial, setShowNoteTutorial] = useState(false);
@@ -1848,6 +1850,7 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
   // 정리노트는 학습을 저장해도 바로 비우지 않는다. 이월 노트는 페이지 단위가 없는 과목과 똑같이 그날 하루(오늘 기록)만 같은 노트지에 이어 쓴다.
   // 그 날 이전 기록 노트를 오래된 순서로 이어 붙여 채우고, 저장할 때는 새로 쓴 부분만 이번 기록에 담는다.
   const seedCarriedNoteSheet = () => {
+    seededIntroRef.current = null;
     // 6일: 복습과목을 재는 동안에는 복습하는 기록들의 정리노트를 노트지로 가져온다(정리노트 쪽 차례). 고치면 그 기록의 노트를 고친 것이라
     // 고친 문제만 새로 복습에 들고(고친 부분을 복습에 넣기), 새로 쓴 줄은 마지막 기록에 더해진다
     if (activeReviewRun) {
@@ -1882,6 +1885,7 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
         .map(log => log.reviewMemo ?? ''),
       merged
     ) : null;
+    seededIntroRef.current = intro;
     setReviewMemo(intro ? `${merged ? `${merged}\n\n` : ''}${intro}\n` : merged);
     setReviewMemoDocument(undefined);
   };
@@ -2509,7 +2513,10 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
     if (isSubjectReviewDisabled || activeReviewRun) return 'skipAll';
     // 12일: 과목에서 "기본 복습 늘 넣기"를 켜 두면 노트를 안 써도 포함
     if (selectedSubject?.alwaysBasicReview) return 'include';
-    if (splitSessionMemo().savedMemo.trim()) return 'include';
+    // 미리 넣은 단원 노트 처음 글만 있으면 쓴 글이 없는 것으로 본다(12월 19일 점검: 아무것도 안 써도 '쓴 글이 있어 포함'으로 골라졌다)
+    const intro = seededIntroRef.current;
+    const written = splitSessionMemo().savedMemo;
+    if ((intro ? written.replace(intro, '') : written).trim()) return 'include';
     return sessionHasReviewSubjects ? 'skipBasic' : 'skipAll';
   };
   useEffect(() => {
@@ -2599,6 +2606,7 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
     sheetUpdatesRef.current.forEach(update => onUpdateReviewMemo(update.logId, update.memo));
     sheetUpdatesRef.current = [];
     sheetPartsRef.current = [];
+    seededIntroRef.current = null;
   };
 
   // 새로 쓴 노트가 이전 쪽의 같은 속성·이름과 겹치면 이전 쪽에 연결·첨가로 합친다(새 노트의 글은 그대로 두고, 합치기 전 글은 되돌릴 수 있게 기록한다).

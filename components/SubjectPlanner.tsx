@@ -8,10 +8,8 @@ import { pickSolveField, planCountFrom, solvePlan } from '../utils/planEquation'
 import { ChapterIntroFields } from './ChapterIntroFields';
 import { DEFAULT_PAGE_LABEL, MAX_PAGE_LABEL_LENGTH, normalizePageLabel, pageWord } from '../utils/pageLabel';
 import {
-  calculateFreshWeekdayPagePlan,
-  getDiffDays,
+  freshWeekdayPagePlan,
   getLocalDateKey,
-  getSubjectRemainingPageCount,
   WEEKDAYS
 } from '../utils/schedule';
 import { formatDuration } from '../utils/weekPlan';
@@ -130,11 +128,8 @@ export const SubjectPlanner: React.FC<Props> = ({ onAddSubject }) => {
       ...(initialMinutes.trim() && Number.isFinite(initial) && initial > 0 ? { initialAverageTimePerPage: initial } : {}),
       ...(alwaysBasicReview ? { alwaysBasicReview: true } : {}),
       ...(autoReviewRegister ? { autoReviewRegister: true, autoReviewHours } : {}),
-      scheduledWeekdayPages: calculateFreshWeekdayPagePlan(
-        nextSubject,
-        getSubjectRemainingPageCount(nextSubject),
-        getDiffDays(date)
-      )
+      // 12월 19일 점검: 시작 날짜가 뒤면 그날부터 나눈다(학습일당 페이지 칸의 계산과 같은 날 수)
+      scheduledWeekdayPages: freshWeekdayPagePlan(nextSubject)
     });
     setName('');
     setStartPage(1);
@@ -160,8 +155,8 @@ export const SubjectPlanner: React.FC<Props> = ({ onAddSubject }) => {
   const initialValue = Number(initialMinutes);
   const previewPlan = (() => {
     if (!effectiveDate || chapterParse.error || !(initialValue > 0)) return null;
-    const draft = createNewStudyPlan(name || '새 과목', startPage, effectivePages, effectiveDate, isRequired, scheduledWeekdays, 0, pageLabel, chapterParse.chapters);
-    const plan = calculateFreshWeekdayPagePlan(draft, getSubjectRemainingPageCount(draft), getDiffDays(effectiveDate));
+    const draft = createNewStudyPlan(name || '새 과목', startPage, effectivePages, effectiveDate, isRequired, scheduledWeekdays, 0, pageLabel, chapterParse.chapters, startDate);
+    const plan = freshWeekdayPagePlan(draft);
     const days = scheduledWeekdays.filter(day => (plan[day] || 0) > 0);
     if (!days.length) return null;
     // 하루 시간은 그 과목을 직접 공부하는 시간(복습 제외)

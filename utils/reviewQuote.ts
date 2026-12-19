@@ -59,7 +59,8 @@ export const isPlainTextMark = (text: string, index: number): boolean => {
  * 전에는 `https:`의 `:`로 칸이 갈라져 링크 한 줄이 문제 여러 개를 만들고, 옆의 관계까지 망가뜨렸다.
  * 주소 끝에 붙은 문장 부호(`.` `,` `)` 등)는 주소가 아니다.
  */
-export const WEB_LINK = /\b(?:https?:\/\/|www\.)[^\s'"<>\[\]{}()]+/gi;
+// 주소 안의 짝 맞는 괄호는 주소로 본다(예: 위키백과 `세포_(생물학)`). 짝 없는 `)`에서 끝난다 — `(https://…)`처럼 괄호로 감싼 주소
+export const WEB_LINK = /\b(?:https?:\/\/|www\.)(?:[^\s'"<>\[\]{}()]|\([^\s'"<>\[\]{}()]*\))+/gi;
 const TRAILING = /[.,;:!?。、]+$/;
 export interface WebLinkRange { start: number; end: number; url: string; href: string }
 export const findWebLinks = (text: string): WebLinkRange[] => {
@@ -75,7 +76,9 @@ export const findWebLinks = (text: string): WebLinkRange[] => {
 };
 /** 글 전체가 웹 주소 하나뿐인가(앞뒤 빈칸 · 괄호 · 문장 부호는 빼고) */
 export const isBareWebLink = (text: string | undefined): boolean => {
-  const trimmed = (text ?? '').trim().replace(/^[(<\[]+|[)>\]]+$/g, '').replace(TRAILING, '');
+  // 감싼 괄호는 양쪽이 다 있을 때만 벗긴다(주소 끝의 짝 맞는 괄호는 주소의 일부)
+  let trimmed = (text ?? '').trim().replace(TRAILING, '');
+  while (/^[(<\[]/.test(trimmed) && /[)>\]]$/.test(trimmed)) trimmed = trimmed.slice(1, -1).trim().replace(TRAILING, '');
   if (!trimmed) return false;
   const links = findWebLinks(trimmed);
   return links.length === 1 && links[0].start === 0 && links[0].end === trimmed.length;

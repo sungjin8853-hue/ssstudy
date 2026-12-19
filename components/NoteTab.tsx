@@ -464,14 +464,14 @@ export const sheetPageAt = (scrollTop: number, pageHeight: number, total: number
   Math.min(total, Math.max(1, Math.round(scrollTop / Math.max(1, pageHeight)) + 1))
 );
 
-const PAGER_BUTTON = 'flex h-12 min-w-[132px] items-center justify-center gap-1.5 rounded-xl border-2 px-4 text-[15px] font-black transition-colors disabled:cursor-not-allowed disabled:opacity-40';
+const PAGER_BUTTON = 'flex h-12 min-w-[96px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border-2 px-3 text-[15px] sm:min-w-[132px] sm:px-4 font-black transition-colors disabled:cursor-not-allowed disabled:opacity-40';
 
 /** ◀ 이전 쪽 / n / 전체 쪽 / 다음 쪽 ▶ (노트 종이와 관계도가 함께 쓴다) */
 const SheetPager: React.FC<{ page: number; total: number; onPage: (page: number) => void; from?: number }> = ({ page, total, onPage, from }) => (
   <div data-testid="note-pager" className="flex items-center justify-between gap-3">
     <button type="button" onClick={() => onPage(page - 1)} disabled={page <= 1}
       className={`${PAGER_BUTTON} border-slate-300 bg-white text-slate-800 hover:bg-slate-50`}>◀ 이전 쪽</button>
-    <span className="font-mono text-base font-black tabular-nums text-slate-900" aria-live="polite">{from && from < page ? `${from}~${page}` : page} / {total} 쪽</span>
+    <span className="whitespace-nowrap font-mono text-base font-black tabular-nums text-slate-900" aria-live="polite">{from && from < page ? `${from}~${page}` : page} / {total} 쪽</span>
     <button type="button" onClick={() => onPage(page + 1)} disabled={page >= total}
       className={`${PAGER_BUTTON} border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700`}>다음 쪽 ▶</button>
   </div>
@@ -807,7 +807,7 @@ export const NoteTab: React.FC<{
 
   const segment = (target: NoteView, label: string, icon: React.ReactNode) => (
     <button type="button" aria-pressed={view === target} onClick={() => { if (view !== target) repaginate(); setView(target); }}
-      className={`flex h-12 items-center gap-2 rounded-[9px] px-5 text-[15px] font-bold transition-colors ${view === target ? 'bg-white text-[#2B2480] shadow-[0_1px_3px_rgba(21,26,45,0.18)]' : 'text-slate-600 hover:text-slate-900'}`}>
+      className={`flex h-12 items-center gap-2 whitespace-nowrap rounded-[9px] px-5 text-[15px] font-bold transition-colors ${view === target ? 'bg-white text-[#2B2480] shadow-[0_1px_3px_rgba(21,26,45,0.18)]' : 'text-slate-600 hover:text-slate-900'}`}>
       {icon}{label}
     </button>
   );
@@ -835,13 +835,13 @@ export const NoteTab: React.FC<{
           )}
           <span className="text-sm font-bold text-slate-600">최근 {dateLabel(current.latest)}</span>
         </div>
-        <div className="flex items-center gap-3">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-green-100 px-3.5 py-1.5 text-sm font-black text-green-900">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-green-100 px-3.5 py-1.5 text-sm font-black text-green-900">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>
             자동 저장됨
           </span>
           <button type="button" onClick={() => setShowPractice(true)} data-testid="note-practice-open"
-            className="inline-flex h-12 items-center gap-2 rounded-xl border-2 border-amber-300 bg-amber-50 px-4 text-[15px] font-black text-amber-900 hover:bg-amber-100">
+            className="inline-flex h-12 items-center gap-2 whitespace-nowrap rounded-xl border-2 border-amber-300 bg-amber-50 px-4 text-[15px] font-black text-amber-900 hover:bg-amber-100">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7" /><path d="M12 17h.01" /></svg>
             문제 풀기
           </button>

@@ -8,7 +8,7 @@ import { HistoryCharts } from './components/HistoryCharts';
 import { TodaySummary } from './components/TodaySummary';
 import { GoogleGenAI } from '@google/genai';
 import { breakFolderCycles } from './utils/listOrder';
-import { adjustSubjectProgress, calculateFreshWeekdayPagePlan, getActiveSubjectStage, getAllSubjectReviewIds, getDiffDays, getLocalDateKey, getStudyDateForWeekday, getSubjectRemainingPageCount, getSubjectStageReviewSubjectIds, withPlanRestart } from './utils/schedule';
+import { adjustSubjectProgress, freshWeekdayPagePlan, getActiveSubjectStage, getAllSubjectReviewIds, getLocalDateKey, getStudyDateForWeekday, getSubjectRemainingPageCount, getSubjectStageReviewSubjectIds, withPlanRestart } from './utils/schedule';
 import { INITIAL_REVIEW_DELAY_MS, IS_FAST_REVIEW_TEST_MODE, recordReviewMeasurement, applyReviewPageCursor, applySessionEndPage, applyUnitReviewRegistration, registerPendingReviews, completeRepeatedSubjectReview, getPendingReviewLogs } from './utils/review';
 import { normalizePageGrowthSettings } from './utils/pageGrowth';
 import { resizeSessionTimes } from './utils/measurement';
@@ -85,11 +85,7 @@ const inheritReviewSubjectTargetDates = (sourceSubjects: Subject[]) => sourceSub
 
   return {
     ...inheritedSubject,
-    scheduledWeekdayPages: calculateFreshWeekdayPagePlan(
-      inheritedSubject,
-      getSubjectRemainingPageCount(inheritedSubject),
-      getDiffDays(owner.targetDate),
-    ),
+    scheduledWeekdayPages: freshWeekdayPagePlan(inheritedSubject),
   };
 });
 
@@ -277,11 +273,7 @@ const App: React.FC = () => {
             ...migratedSubject,
             scheduledWeekdayPages: !hadCustomWeekdayAllocation && subject.scheduledWeekdayPages
               ? subject.scheduledWeekdayPages
-              : calculateFreshWeekdayPagePlan(
-                  migratedSubject,
-                  getSubjectRemainingPageCount(migratedSubject),
-                  getDiffDays(subject.targetDate)
-                )
+              : freshWeekdayPagePlan(migratedSubject)
           };
         });
         const linkedReviewSubjectIds = new Set(
