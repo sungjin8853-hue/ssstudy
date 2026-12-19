@@ -68,23 +68,30 @@ export const sessionStarSpans = (text: string): Array<{ start: number; end: numb
  * 12월 19일 "세션 노트에 ** 안에 있는 것만 능력적 집합으로 하고 나머지는 그냥 노트로": `**[개념:정의]**`(또는 `**개념:정의**`)처럼
  * `**` 안에 쓴 것만 분류기준이다. 안에 `[ ]`가 있으면 예전처럼 그 `[ ]`를 읽고, 없으면 안쪽 글 그대로. 밖에 쓴 글 · 링크 · `[ ]`는 그냥 메모다.
  */
+const starCriterion = (inner: string): string | null => {
+  const trimmed = inner.trim();
+  if (!trimmed) return null;
+  return trimmed.includes('[') ? legacySessionCriterion(trimmed)?.criterion ?? null : trimmed;
+};
+
 export const createSessionMemoRecord = (text: string): SessionMemoRecord => {
-  let classificationCriterion: string | null = null;
-  for (const span of sessionStarSpans(text)) {
-    const inner = span.inner.trim();
-    if (!inner) continue;
-    const criterion = inner.includes('[') ? legacySessionCriterion(inner)?.criterion ?? null : inner;
-    if (criterion) { classificationCriterion = criterion; break; }
-  }
-  return { version: 2, text, classificationCriterion };
+  // 12월 19일 점검: 기준처럼 생긴 것(`[ ]`나 `:` `;` `<`가 든 것)을 먼저 고른다 — 앞에 강조로 쓴 `**중요**`가 기준을 가로채지 않게.
+  // 그런 것이 없으면 맨 처음 `**` 안의 글
+  const criteria = sessionStarSpans(text).map(span => ({ inner: span.inner, criterion: starCriterion(span.inner) })).filter(item => item.criterion);
+  const shaped = criteria.find(item => item.inner.includes('[') || /[:;<]/.test(item.inner));
+  return { version: 2, text, classificationCriterion: (shaped ?? criteria[0])?.criterion ?? null };
 };
 
 /** 예전 글을 옮긴다: `**`가 없고 예전 규칙으로 기준이 있던 글은 그 `[ ]`를 `**`로 감싸서 같은 기준이 계속 걸리게 한다 */
 export const migrateLegacySessionMemo = (text: string): string => {
-  if (text.includes('**')) return text;
   const legacy = legacySessionCriterion(text);
   if (!legacy) return text;
-  return `${text.slice(0, legacy.start)}**${text.slice(legacy.start, legacy.end)}**${text.slice(legacy.end)}`;
+  // 이미 새 규칙으로 같은 기준이 읽히면 그대로(예: 벌써 `**[개념:정의]**`로 쓴 글)
+  if (createSessionMemoRecord(text).classificationCriterion === legacy.criterion) return text;
+  const wrapped = `${text.slice(0, legacy.start)}**${text.slice(legacy.start, legacy.end)}**${text.slice(legacy.end)}`;
+  if (createSessionMemoRecord(wrapped).classificationCriterion === legacy.criterion) return wrapped;
+  // 12월 19일 점검: 글에 짝이 안 맞는 `**`가 있어 감싼 자리가 어긋나면, 기준을 맨 앞 줄에 따로 적어 같은 기준이 걸리게 한다
+  return `**[${legacy.criterion}]**\n${text}`;
 };
 
 const readMap = (storage: MemoStorage, key: string): Record<string, unknown> => {

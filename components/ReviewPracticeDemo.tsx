@@ -42,7 +42,7 @@ const seedLog = (memo: string, priorReviews: number): StudyLog => ({
 
 export default function ReviewPracticeDemo() {
   const [memo, setMemo] = useState(examples[0].memo);
-  const [sessionMemo, setSessionMemo] = useState('[대상:설명:예시]');
+  const [sessionMemo, setSessionMemo] = useState('**[대상:설명:예시]**');
   const [priorReviews, setPriorReviews] = useState(3);
   const [linked, setLinked] = useState(false);
   const [run, setRun] = useState(0);

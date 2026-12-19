@@ -13302,3 +13302,20 @@ test('12월 19일: 세션 노트는 ** 안만 분류기준 — 예전 글은 한
   const logger = fs.readFileSync(path.resolve(__dirname, '../components/SessionLogger.tsx'), 'utf8');
   assert.match(logger, /logicOnlyInStars\n/);
 });
+
+test('12월 19일 점검: 세션 노트 ** — 강조로 쓴 ** 보다 기준처럼 생긴 것을 먼저, 예전 글에 ** 가 있어도 기준을 잃지 않는다', () => {
+  const memo = loadSource('utils/sessionMemo.ts');
+  assert.equal(memo.createSessionMemoRecord('**강조** 그리고 **개념:정의**').classificationCriterion, '개념:정의');
+  assert.equal(memo.createSessionMemoRecord('**강조** 메모').classificationCriterion, '강조');
+  // 예전 글에 강조 ** 가 먼저 있어도 예전 기준이 그대로 걸린다
+  const mixed = memo.migrateLegacySessionMemo('**중요** [대상:부품]');
+  assert.equal(memo.createSessionMemoRecord(mixed).classificationCriterion, '대상:부품');
+  // 짝이 안 맞는 ** 가 있으면 기준을 맨 앞 줄에 따로 적는다
+  const odd = memo.migrateLegacySessionMemo('**메모 [대상:부품]');
+  assert.equal(odd, '**[대상:부품]**\n**메모 [대상:부품]');
+  assert.equal(memo.createSessionMemoRecord(odd).classificationCriterion, '대상:부품');
+  // 이미 새 꼴이면 그대로
+  assert.equal(memo.migrateLegacySessionMemo('**[대상:부품]** 메모'), '**[대상:부품]** 메모');
+  const demo = fs.readFileSync(path.resolve(__dirname, '../components/ReviewPracticeDemo.tsx'), 'utf8');
+  assert.match(demo, /useState\('\*\*\[대상:설명:예시\]\*\*'\)/);
+});
