@@ -1,4 +1,7 @@
-import React, { forwardRef, useLayoutEffect, useRef } from 'react';
+import React, { forwardRef, useLayoutEffect, useRef, useState } from 'react';
+import { findWebLinks } from '../utils/reviewQuote';
+import type { WebLinkRange } from '../utils/reviewQuote';
+import { openWebLink } from './LinkText';
 import { getReviewMemoColonColor, getReviewMemoLogicColor, getReviewMemoOperatorColor, markReviewMemoLogicWords, markReviewMemoOperators, splitReviewMemoColonColors } from '../utils/reviewMemoColors';
 import type { MemoColorPart } from '../utils/reviewMemoColors';
 import { GHOST_CONTINUE, GHOST_MARK } from '../utils/noteGhost';
@@ -53,11 +56,40 @@ const withGhostParts = (text: string, parts: MemoColorPart[], ghosts: readonly G
   return result;
 };
 
+/** 12월 19일: 색 조각을 웹 주소 자리에서 나누어 주소 조각에 link 표시를 붙인다(밑줄만 더하고 색 · 글자 폭은 그대로) */
+const withLinkParts = <T extends MemoColorPart & { ghost?: string }>(text: string, parts: T[]): Array<T & { link?: boolean }> => {
+  const links = findWebLinks(text);
+  if (!links.length) return parts;
+  const result: Array<T & { link?: boolean }> = [];
+  let at = 0;
+  parts.forEach(part => {
+    if (part.ghost !== undefined) { result.push(part); return; }
+    let rest = part.text;
+    while (rest) {
+      const inside = links.find(link => at >= link.start && at < link.end);
+      const nextEdge = inside ? inside.end : Math.min(...links.filter(link => link.start > at).map(link => link.start), Infinity);
+      const take = Math.max(1, Math.min(rest.length, nextEdge - at));
+      result.push({ ...part, text: rest.slice(0, take), ...(inside ? { link: true } : {}) });
+      rest = rest.slice(take);
+      at += take;
+    }
+  });
+  return result;
+};
+
 export const MemoColorTextarea = forwardRef<HTMLTextAreaElement, Props>(function MemoColorTextarea({
   value, colorColons, dark = false, wrapperClassName = '', fieldOverrides, fieldBase = 0, titleField = false, ghosts, storedValue, ...props
 }, ref) {
   const mirror = useRef<HTMLDivElement | null>(null);
   const field = useRef<HTMLTextAreaElement | null>(null);
+  // 12월 19일: 커서가 웹 주소 위에 있으면 "링크 열기" 단추를 띄운다(글 칸 위의 글자는 눌러도 열리지 않으므로)
+  const [caretLink, setCaretLink] = useState<WebLinkRange | null>(null);
+  const checkCaret = (element: HTMLTextAreaElement | null) => {
+    if (!element) return;
+    const { selectionStart: start, selectionEnd: end } = element;
+    const link = start === end ? findWebLinks(element.value).find(range => start >= range.start && start <= range.end) ?? null : null;
+    setCaretLink(previous => (previous?.start === link?.start && previous?.href === link?.href ? previous : link));
+  };
   const hasGhosts = !!ghosts?.length && storedValue !== undefined;
   const showColors = (colorColons || hasGhosts) && !!value;
   const syncMirror = () => {
@@ -77,9 +109,9 @@ export const MemoColorTextarea = forwardRef<HTMLTextAreaElement, Props>(function
     return () => observer.disconnect();
   }, [value, showColors]);
   const mirrorText = hasGhosts ? storedValue! : String(value);
-  const mirrorParts: Array<MemoColorPart & { ghost?: string }> = !showColors ? [] : (() => {
+  const mirrorParts: Array<MemoColorPart & { ghost?: string; link?: boolean }> = !showColors ? [] : (() => {
     const colored = colorColons ? markReviewMemoOperators(mirrorText, markReviewMemoLogicWords(mirrorText, splitReviewMemoColonColors(mirrorText, fieldOverrides, fieldBase, titleField), titleField), titleField) : [{ text: mirrorText }];
-    return hasGhosts ? withGhostParts(mirrorText, colored, ghosts!) : colored;
+    return withLinkParts(mirrorText, hasGhosts ? withGhostParts(mirrorText, colored, ghosts!) : colored);
   })();
   return <div className={`relative ${wrapperClassName}`}>
     <textarea {...props} ref={element => {
@@ -91,11 +123,32 @@ export const MemoColorTextarea = forwardRef<HTMLTextAreaElement, Props>(function
       onScroll={event => {
         syncMirror();
         props.onScroll?.(event);
-      }} />
+      }}
+      onSelect={event => { checkCaret(event.currentTarget); props.onSelect?.(event); }}
+      onKeyUp={event => { checkCaret(event.currentTarget); props.onKeyUp?.(event); }}
+      onClick={event => { checkCaret(event.currentTarget); props.onClick?.(event); }}
+      onBlur={event => { setCaretLink(null); props.onBlur?.(event); }} />
+    {caretLink && (
+      <button type="button" data-testid="open-web-link" title={caretLink.href}
+        onMouseDown={event => event.preventDefault()}
+        onClick={event => { event.stopPropagation(); openWebLink(caretLink.href); }}
+        className="absolute right-1.5 top-1.5 z-20 flex max-w-[70%] items-center gap-1 rounded-lg border border-indigo-300 bg-white/95 px-2.5 py-1 text-xs font-black text-indigo-800 shadow-sm hover:bg-indigo-50">
+        <span aria-hidden="true">↗</span>
+        <span className="truncate">링크 열기 · {caretLink.url.replace(/^https?:\/\//i, '').split('/')[0]}</span>
+      </button>
+    )}
     {showColors && (
       <div ref={mirror} aria-hidden="true" className={`${props.className || ''} pointer-events-none absolute inset-0 whitespace-pre-wrap break-words`}
         style={{ ...props.style, height: '100%', width: '100%', margin: 0, background: 'transparent', borderColor: 'transparent', overflow: 'hidden', overflowWrap: 'break-word', resize: 'none' }}>
         {mirrorParts.map((part, index) => {
+          const node = drawPart(part, index);
+          return part.link ? <span key={index} data-web-link-mark="true" style={{ textDecoration: 'underline', textDecorationColor: dark ? '#a5b4fc' : '#6366f1', textUnderlineOffset: 3 }}>{node}</span> : node;
+        })}
+        {'\u200b'}
+      </div>
+    )}
+  </div>;
+  function drawPart(part: MemoColorPart & { ghost?: string }, index: number) {
           // 끼운 위치는 글자 폭을 그대로 두고 색(어둡게)과 점선 밑줄만 다르게 보인다
           if (part.ghost !== undefined) return <span key={index} data-note-ghost={part.ghost} style={part.ghost === GHOST_CONTINUE ? { color: dark ? GHOST_DARK : GHOST_LIGHT, opacity: 0.7 } : { color: dark ? GHOST_DARK : GHOST_LIGHT, textDecoration: 'underline dotted', textUnderlineOffset: 4 }}>{part.text}</span>;
           // 논리어(`[ ]` 덩어리)는 안쪽의 `:` 같은 기호까지 논리어 색 하나로 쓴다
@@ -105,9 +158,5 @@ export const MemoColorTextarea = forwardRef<HTMLTextAreaElement, Props>(function
           return part.colonIndex === undefined
             ? <React.Fragment key={index}>{part.text}</React.Fragment>
             : <span key={index} data-colon-index={part.colonIndex + 1} style={{ color: getReviewMemoColonColor(part.colonIndex, dark) }}>{part.text}</span>;
-        })}
-        {'\u200b'}
-      </div>
-    )}
-  </div>;
+  }
 });

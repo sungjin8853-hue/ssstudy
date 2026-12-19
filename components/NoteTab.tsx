@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSubjectNoteShorthand } from '../utils/useNoteShorthand';
 import type { ReviewMemoDocument, StudyLog, Subject } from '../types';
+import { LinkText } from './LinkText';
 import { NoteSetEditContext, NoteSetSourceContext, ReviewMemoEditor, SymbolTargetContext } from './ReviewMemoEditor';
 import type { NoteSetRewriter } from './ReviewMemoEditor';
 import type { SymbolTarget } from './ReviewMemoEditor';
@@ -88,7 +89,7 @@ const Connector: React.FC<{ operator: DiagramOperator }> = ({ operator }) => (
 
 /** 칸 안에 쓴 논리어(= , -)와 묶음을 이름 붙은 칩으로 풀어 보인다. 논리어가 없으면 글 그대로. */
 const LogicView: React.FC<{ node: LogicNode; parent?: ReviewLogicalOperator }> = ({ node, parent }) => {
-  if (node.kind === 'text') return <span>{node.text}</span>;
+  if (node.kind === 'text') return <span><LinkText text={node.text} /></span>;
   if (node.kind === 'group') {
     return (
       <span data-logic-group="true" className="inline-flex flex-wrap items-center gap-1 rounded-lg border-2 border-dashed border-slate-400 bg-white/70 px-2 py-0.5">
@@ -115,7 +116,8 @@ const LogicView: React.FC<{ node: LogicNode; parent?: ReviewLogicalOperator }> =
 
 const LogicText: React.FC<{ text: string }> = ({ text }) => {
   const node = useMemo(() => parseLogicText(text), [text]);
-  return node.kind === 'text' ? <>{hasQuoteMark(text) ? node.text : text}</> : <LogicView node={node} />;
+  // 12월 19일: 관계도 칸 속 웹 주소도 눌러 연다
+  return node.kind === 'text' ? <LinkText text={hasQuoteMark(text) ? node.text : text} /> : <LogicView node={node} />;
 };
 
 const RelationRow: React.FC<{ fields: string[]; arrows: DiagramArrow[]; columns: number; atValues?: Record<number, string> }> = ({ fields, arrows, columns, atValues }) => (

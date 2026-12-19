@@ -1,6 +1,6 @@
 import { REVIEW_MEMO_TOGGLE_END, REVIEW_MEMO_TOGGLE_START } from './reviewMemo';
 import { reviewGroups } from './reviewFieldOverride';
-import { reviewQuotes } from './reviewQuote';
+import { findWebLinks, reviewQuotes } from './reviewQuote';
 
 /**
  * 줄 안의 `>`로 밑에 쓰기(3일 요청): 완전한 한 행 뒤에 `>`가 있으면, `>` 뒤의 행은 그 행 밑(토글 아래)에 쓴 것처럼 읽는다.
@@ -28,6 +28,8 @@ const slashCuts = (line: string): number[] => {
   const edges = [...reviewQuotes(line).edges].sort((a, b) => a - b);
   const quoteEnd = new Map<number, number>();
   for (let at = 0; at + 1 < edges.length; at += 2) quoteEnd.set(edges[at], edges[at + 1]);
+  // 12월 19일: 웹 주소의 `//`(https://)는 줄바꿈이 아니다
+  findWebLinks(line).forEach(({ start, end }) => quoteEnd.set(start, end - 1));
   const cuts: number[] = [];
   for (let index = 0; index < line.length; index += 1) {
     const closing = quoteEnd.get(index);

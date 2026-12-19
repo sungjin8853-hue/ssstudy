@@ -13,7 +13,7 @@ import { buildStudyOrderForDate } from './SessionLogger';
 import { insertSiblingOrder, joinWithAnd, orderSiblings, SiblingRef } from '../utils/listOrder';
 import { analyzeSubjectSpeed, buildGroupSpeed, describeSpeedGrowth, PlanUnit, SpeedUnit, sumOf, summarizeFolderSpeed, summarizeUnitAmount, summarizeUnitGrowth, unitAmountGrowthOf, unitGrowthOf } from '../utils/speedGrowth';
 import { buildDueReviewWeekCells, buildPlanReviewCells, buildWeekPlan, currentPlanStageId, getWeekdayMinutesPerPage, mergeWeekCells, resolveSavedWeekdayPages, setWeekdayMinutes, stepWeekdayMinutes, stepWeekdayPages, toggleStudyWeekday, WeekCell, withPlanTimes } from '../utils/weekPlan';
-import { DEFAULT_PAGE_LABEL, getPageLabel, MAX_PAGE_LABEL_LENGTH, normalizePageLabel, pagePositionLabel } from '../utils/pageLabel';
+import { DEFAULT_PAGE_LABEL, getPageLabel, MAX_PAGE_LABEL_LENGTH, normalizePageLabel, pagePositionLabel, pageWord } from '../utils/pageLabel';
 import { DAY_MS, estimateReviewSubjectCompletion, estimateStageSchedule, formatEstimatedDate, SubjectStage } from '../utils/completionEstimate';
 import {
   calculateFreshWeekdayPagePlan,
@@ -37,7 +37,8 @@ import {
   parseStudyDate,
   WEEKDAYS
 } from '../utils/schedule';
-import { formatChapters, getSubjectChapters, parseChapterText } from '../utils/subjectChapters';
+import { chapterIntroMap, formatChapters, getSubjectChapters, parseChapterText, withChapterIntros } from '../utils/subjectChapters';
+import { ChapterIntroFields } from './ChapterIntroFields';
 
 interface Props {
   subjects: Subject[];
@@ -100,6 +101,8 @@ export const Analytics: React.FC<Props> = ({
     endPage: number;
     /** 단원 범위 글(`1~10, 20~30`). 비우면 단원 없음 */
     chapterText: string;
+    /** 12월 19일: 범위(`1~10`)마다 노트 처음에 쓸 글 */
+    chapterIntros: Record<string, string>;
     reviewSubjectIds: string[];
     isNew: boolean;
     /** 후행과목만: 필수 여부와 "페이지"를 부르는 글자(비우면 본 과목의 글자) */
@@ -559,6 +562,7 @@ export const Analytics: React.FC<Props> = ({
       startPage: stage.startPage,
       endPage: stage.endPage,
       chapterText: formatChapters(getStageChapters(subject, stage)),
+      chapterIntros: chapterIntroMap(getStageChapters(subject, stage)),
       reviewSubjectIds: [...stage.reviewSubjectIds],
       isNew,
       isRequired: stage.isFollowUp
@@ -572,7 +576,8 @@ export const Analytics: React.FC<Props> = ({
     if (!stageEditForm || stageEditForm.subjectId !== subject.id) return;
     const chapterParse = parseChapterText(stageEditForm.chapterText);
     if (chapterParse.error) return;
-    const chapters = chapterParse.chapters;
+    // 범위를 그대로 두면 노트 처음 글도 그대로 남는다(열쇠가 같은 범위)
+    const chapters = withChapterIntros(chapterParse.chapters, stageEditForm.chapterIntros);
     // 단원을 정했으면 시작·끝 페이지는 첫 단원 시작과 마지막 단원 끝이다
     const startPage = chapters.length > 0 ? chapters[0].startPage : Math.max(1, Math.round(Number(stageEditForm.startPage) || 1));
     const endPage = chapters.length > 0 ? chapters[chapters.length - 1].endPage : Math.max(startPage, Math.round(Number(stageEditForm.endPage) || startPage));
@@ -1701,6 +1706,10 @@ export const Analytics: React.FC<Props> = ({
                                       />
                                       {editChapterParse.error && <span data-testid="stage-chapters-error" className="mt-1 block text-xs font-bold text-rose-600">{editChapterParse.error}</span>}
                                     </label>
+                                  )}
+                                  {editChapterParse && !editChapterParse.error && (
+                                    <ChapterIntroFields chapters={editChapterParse.chapters} intros={stageEditForm.chapterIntros} word={pageWord(getPageLabel(sub))} testIdPrefix="stage-intro"
+                                      onChange={next => setStageEditForm(current => current ? { ...current, chapterIntros: next } : current)} />
                                   )}
                                   {stage.isFollowUp && (
                                     <div className="grid grid-cols-2 gap-2">

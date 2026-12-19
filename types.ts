@@ -35,6 +35,8 @@ export interface FollowUpSubject {
 export interface SubjectChapter {
   startPage: number;
   endPage: number;
+  /** 12월 19일: 이 범위를 공부하기 시작할 때 정리노트 맨 앞에 미리 써 둘 글(계획에서 직접 쓴다) */
+  noteIntro?: string;
 }
 
 export interface Subject {

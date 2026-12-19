@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { buildReviewQuestions } from '../utils/reviewQuestions';
 import type { NoteQuestion, AnswerSpan } from '../utils/reviewQuestions';
+import { LinkText } from './LinkText';
 
 const VALUE_KINDS: NoteQuestion['kind'][] = ['direct', 'order-next', 'reconstruct', 'order-reconstruct', 'remaining'];
 const overlaps = (a: AnswerSpan, b: AnswerSpan) => a.nodeId === b.nodeId && a.start < b.end && b.start < a.end;
@@ -36,7 +37,8 @@ const RecallAnswer: React.FC<{ answer: string }> = ({ answer }) => {
   >{revealed ? answer : null}</button>;
 };
 
-export const ReviewNoteSummary: React.FC<{ memo: string; maskedKeys?: string[] }> = ({ memo, maskedKeys = [] }) => {
+/** flat: 상자 · 높이 제한 없이 종이 위에 바로 쓴다(복습을 마친 뒤 보는 노트 쪽, 12월 19일) */
+export const ReviewNoteSummary: React.FC<{ memo: string; maskedKeys?: string[]; flat?: boolean }> = ({ memo, maskedKeys = [], flat = false }) => {
   const { questions, nodes } = buildReviewQuestions(memo);
   const masks = getMaskedNoteSpans(questions, new Set(maskedKeys));
   const renderText = (nodeId: string, text: string) => {
@@ -50,12 +52,12 @@ export const ReviewNoteSummary: React.FC<{ memo: string; maskedKeys?: string[] }
     const result: React.ReactNode[] = [];
     let cursor = 0;
     merged.forEach(range => {
-      result.push(text.slice(cursor, range.start));
+      result.push(<LinkText key={`t:${cursor}`} text={text.slice(cursor, range.start)} />);
       const answer = text.slice(range.start, range.end);
       result.push(<RecallAnswer key={`${nodeId}:${range.start}:${range.end}:${answer}`} answer={answer} />);
       cursor = range.end;
     });
-    result.push(text.slice(cursor));
+    result.push(<LinkText key={`t:${cursor}`} text={text.slice(cursor)} />);
     return result;
   };
   const renderChildren = (parentId: string | null): React.ReactNode => nodes.filter(node => node.parentId === parentId).map(node => (
@@ -67,5 +69,6 @@ export const ReviewNoteSummary: React.FC<{ memo: string; maskedKeys?: string[] }
       {renderChildren(node.id)}
     </div>
   ));
+  if (flat) return <div data-review-note-summary="flat" className="text-[17px] leading-7 text-slate-800 [&>div:first-child]:mt-0">{renderChildren(null)}</div>;
   return <div data-review-note-summary="true" className="max-h-[55vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 text-lg leading-relaxed text-slate-800">{renderChildren(null)}</div>;
 };

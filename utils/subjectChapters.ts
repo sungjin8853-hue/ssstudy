@@ -10,16 +10,62 @@ import type { Subject, SubjectChapter } from '../types';
 export const normalizeChapters = (value: unknown): SubjectChapter[] => {
   if (!Array.isArray(value)) return [];
   const parsed = value
-    .map(item => ({ startPage: Math.round(Number((item as SubjectChapter)?.startPage)), endPage: Math.round(Number((item as SubjectChapter)?.endPage)) }))
+    .map(item => ({
+      startPage: Math.round(Number((item as SubjectChapter)?.startPage)),
+      endPage: Math.round(Number((item as SubjectChapter)?.endPage)),
+      noteIntro: cleanNoteIntro((item as SubjectChapter)?.noteIntro)
+    }))
     .filter(item => Number.isFinite(item.startPage) && Number.isFinite(item.endPage) && item.startPage >= 1 && item.endPage >= item.startPage)
     .sort((a, b) => a.startPage - b.startPage || a.endPage - b.endPage);
   const result: SubjectChapter[] = [];
   parsed.forEach(item => {
     const previousEnd = result.length > 0 ? result[result.length - 1].endPage : 0;
     const startPage = Math.max(item.startPage, previousEnd + 1);
-    if (startPage <= item.endPage) result.push({ startPage, endPage: item.endPage });
+    if (startPage <= item.endPage) result.push({ startPage, endPage: item.endPage, ...(item.noteIntro ? { noteIntro: item.noteIntro } : {}) });
   });
   return result;
+};
+
+/** 노트 처음 글: 글이 아니거나 비어 있으면 없음. 줄바꿈은 그대로 두고 앞뒤 빈 줄만 걷는다 */
+export const cleanNoteIntro = (value: unknown): string | undefined => {
+  if (typeof value !== 'string') return undefined;
+  const text = value.replace(/\r\n?/g, '\n').replace(/^\s*\n/, '').replace(/\s+$/, '');
+  return text.trim() ? text : undefined;
+};
+
+/** 범위 열쇠(`1~10`). 한 쪽짜리 범위도 `1~1` */
+export const chapterKey = (chapter: Pick<SubjectChapter, 'startPage' | 'endPage'>) => `${chapter.startPage}~${chapter.endPage}`;
+
+/** 범위별로 쓴 노트 처음 글을 단원에 붙인다(열쇠가 같은 범위에만). 비운 칸은 없앤다 */
+export const withChapterIntros = (chapters: readonly SubjectChapter[], intros: Readonly<Record<string, string>>): SubjectChapter[] => chapters.map(chapter => {
+  const noteIntro = cleanNoteIntro(intros[chapterKey(chapter)]);
+  const { noteIntro: _old, ...rest } = chapter;
+  return noteIntro ? { ...rest, noteIntro } : rest;
+});
+
+/** 단원들에 붙은 노트 처음 글을 범위 열쇠로 */
+export const chapterIntroMap = (chapters: readonly SubjectChapter[]): Record<string, string> => Object.fromEntries(
+  chapters.filter(chapter => chapter.noteIntro).map(chapter => [chapterKey(chapter), chapter.noteIntro as string]));
+
+/**
+ * 12월 19일 "해당 범위에서 위치할 때 시작에서 노트 처음 부분에 나타날 것을 직접 입력":
+ * 지금 공부할 페이지가 든 단원(단원 사이면 다음 단원)의 노트 처음 글. 그 단원 범위의 기록 노트나 지금 노트지에
+ * 이미 그 글이 들어 있으면(앞서 시작한 단원) 다시 넣지 않는다.
+ */
+export const chapterIntroToSeed = (
+  chapters: readonly SubjectChapter[],
+  page: number,
+  notesInChapter: (chapter: SubjectChapter) => readonly string[],
+  sheet = ''
+): string | null => {
+  const index = chapterIndexAtOrAfter(chapters, page);
+  const chapter = index >= 0 ? chapters[index] : null;
+  const intro = chapter ? cleanNoteIntro(chapter.noteIntro) : undefined;
+  if (!chapter || !intro) return null;
+  const squash = (text: string) => text.replace(/\s+/g, ' ').trim();
+  const needle = squash(intro);
+  if ([sheet, ...notesInChapter(chapter)].some(note => squash(note).includes(needle))) return null;
+  return intro;
 };
 
 export const getSubjectChapters = (subject: Pick<Subject, 'chapters'>): SubjectChapter[] => normalizeChapters(subject.chapters);

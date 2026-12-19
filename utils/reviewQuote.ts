@@ -53,6 +53,34 @@ export const isPlainTextMark = (text: string, index: number): boolean => {
   return !/[A-Za-z]/.test(text[index - 2] ?? '') && /^[a-z]{3,}/.test(text.slice(index + 1));
 };
 
+/**
+ * 12월 19일 "노트에 웹 링크가 작동할 수 있게 … 논리어가 없는 텍스트는 문제에 내지마":
+ * 웹 주소(`https://…`, `www.…`) 안의 `:` `/` `-` `=` `,` `;`는 논리어가 아니라 글자다(따옴표로 감싼 것과 같다).
+ * 전에는 `https:`의 `:`로 칸이 갈라져 링크 한 줄이 문제 여러 개를 만들고, 옆의 관계까지 망가뜨렸다.
+ * 주소 끝에 붙은 문장 부호(`.` `,` `)` 등)는 주소가 아니다.
+ */
+export const WEB_LINK = /\b(?:https?:\/\/|www\.)[^\s'"<>\[\]{}()]+/gi;
+const TRAILING = /[.,;:!?。、]+$/;
+export interface WebLinkRange { start: number; end: number; url: string; href: string }
+export const findWebLinks = (text: string): WebLinkRange[] => {
+  if (!/https?:\/\/|www\./i.test(text)) return [];
+  const ranges: WebLinkRange[] = [];
+  for (const match of text.matchAll(WEB_LINK)) {
+    const raw = match[0].replace(TRAILING, '');
+    if (!raw || raw.length < 5) continue;
+    const start = match.index ?? 0;
+    ranges.push({ start, end: start + raw.length, url: raw, href: /^www\./i.test(raw) ? `https://${raw}` : raw });
+  }
+  return ranges;
+};
+/** 글 전체가 웹 주소 하나뿐인가(앞뒤 빈칸 · 괄호 · 문장 부호는 빼고) */
+export const isBareWebLink = (text: string | undefined): boolean => {
+  const trimmed = (text ?? '').trim().replace(/^[(<\[]+|[)>\]]+$/g, '').replace(TRAILING, '');
+  if (!trimmed) return false;
+  const links = findWebLinks(trimmed);
+  return links.length === 1 && links[0].start === 0 && links[0].end === trimmed.length;
+};
+
 export const reviewQuotes = (original: string): ReviewQuotes => {
   if (cachedText === original) return cached;
   // 둥근 따옴표는 곧은 따옴표로 읽는다(글자 수가 같아 자리가 그대로다)
@@ -99,6 +127,14 @@ export const reviewQuotes = (original: string): ReviewQuotes => {
       open = close;
     }
   }
+  // 웹 주소 안의 기호는 글자다(위 findWebLinks)
+  findWebLinks(text).forEach(({ start, end }) => {
+    for (let at = start; at < end; at += 1) {
+      const character = text[at];
+      if (ROLE[character]) marks.set(at, ROLE[character]);
+      else if (character === ',' || character === '-' || character === '=' || character === '/') literal.add(at);
+    }
+  });
   if (/\d[-:]|[-:]\d/.test(text)) {
     for (let at = 1; at < text.length - 1; at += 1) {
       if (!marks.has(at) && !literal.has(at) && isPlainTextMark(text, at)) marks.set(at, text[at] === ':' ? 'equal' : 'sequence');

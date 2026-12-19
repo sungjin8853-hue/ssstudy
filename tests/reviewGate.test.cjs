@@ -12913,3 +12913,113 @@ test('20일 버그 점검: 첫 학습 피드백을 여러 번 고쳐도 간격�
   const plain = [base('A', { reviewSubjectIds: ['R'] }), base('R'), base('B')];
   assert.equal(planSubjectMove(plain, { kind: 'subject', id: 'R' }, { kind: 'followUp', ownerId: 'A' }, {}, '2026-11-20').removedSubjectId, 'R');
 });
+
+test('12월 19일: 노트 속 웹 주소는 글자로 읽고, 주소만 답이 되는 문제는 내지 않는다', () => {
+  const { findWebLinks, isBareWebLink, reviewQuotes } = loadSource('utils/reviewQuote.ts');
+  const { buildReviewQuestions } = loadSource('utils/reviewQuestions.ts');
+  const links = findWebLinks('참고 https://example.com/a?b=c, www.naver.com.');
+  assert.deepEqual(links.map(link => link.href), ['https://example.com/a?b=c', 'https://www.naver.com']);
+  assert.equal(isBareWebLink(' https://example.com/x '), true);
+  assert.equal(isBareWebLink('광합성 https://example.com/x'), false);
+  // 주소 안의 `:` `/` `-` `=` 는 논리어가 아니다
+  const quotes = reviewQuotes('https://a-b.com/x?y=1');
+  assert.ok([...quotes.marks.keys()].length + quotes.literal.size > 0);
+  assert.equal(buildReviewQuestions('https://example.com/a?b=c').questions.length, 0);
+  assert.equal(buildReviewQuestions('참고: https://example.com/a').questions.length, 0);
+  assert.equal(buildReviewQuestions('www.naver.com').questions.length, 0);
+  const kept = buildReviewQuestions('광합성:엽록체 (https://example.com/a?b=c)').questions;
+  assert.equal(kept.length, 2);
+  assert.ok(kept.every(question => !/^https?:/.test((question.answer || '').trim())));
+  // 논리어가 없는 줄은 문제가 되지 않는다(전과 같다)
+  assert.equal(buildReviewQuestions('그냥 적어 둔 문장').questions.length, 0);
+});
+
+test('12월 19일: 노트 속 주소는 눌러 열 수 있다(편집칸 · 읽기 화면 · 관계도)', () => {
+  const read = file => fs.readFileSync(path.resolve(__dirname, '..', file), 'utf8');
+  const link = read('components/LinkText.tsx');
+  assert.match(link, /data-web-link/);
+  assert.match(link, /noopener/);
+  const editor = read('components/MemoColorTextarea.tsx');
+  assert.match(editor, /data-testid="open-web-link"/);
+  assert.match(editor, /data-web-link-mark/);
+  assert.match(read('components/ReviewNoteSummary.tsx'), /<LinkText /);
+  assert.match(read('components/NoteTab.tsx'), /<LinkText /);
+  const nest = read('utils/noteNest.ts');
+  assert.match(nest, /findWebLinks\(line\)/);
+});
+
+test('12월 19일: 복습을 다 푼 뒤 노트는 정리노트 보기처럼 쪽으로 넘겨 본다', () => {
+  const read = file => fs.readFileSync(path.resolve(__dirname, '..', file), 'utf8');
+  const pages = read('components/ReviewNotePages.tsx');
+  assert.match(pages, /<PagedSheet /);
+  assert.match(pages, /data-testid="review-pages"/);
+  assert.match(pages, /data-testid="review-unsolved"/);
+  assert.match(pages, /maskedKeys=\{item\.maskedKeys\} flat/);
+  const logger = read('components/SessionLogger.tsx');
+  assert.match(logger, /<ReviewNotePages /);
+  assert.ok(!/<ReviewNoteSummary memo=\{item\.memo\}/.test(logger));
+});
+
+test('12월 19일: 단원 범위마다 노트 처음 글을 정해 두면 그 단원을 처음 시작할 때 노트 맨 앞에 들어간다', () => {
+  const chapters = loadSource('utils/subjectChapters.ts');
+  // 한 쪽짜리 범위는 숫자 하나로
+  assert.deepEqual(chapters.parseChapterText('1, 3~5').chapters, [{ startPage: 1, endPage: 1 }, { startPage: 3, endPage: 5 }]);
+  const withIntros = chapters.withChapterIntros(chapters.parseChapterText('1~10, 20~30').chapters, { '1~10': '1단원 세포\n', '20~30': '   ' });
+  assert.deepEqual(withIntros, [{ startPage: 1, endPage: 10, noteIntro: '1단원 세포' }, { startPage: 20, endPage: 30 }]);
+  // 저장한 값을 다시 읽어도 남는다
+  assert.deepEqual(chapters.normalizeChapters(withIntros), withIntros);
+  assert.deepEqual(chapters.chapterIntroMap(withIntros), { '1~10': '1단원 세포' });
+  const none = () => [];
+  assert.equal(chapters.chapterIntroToSeed(withIntros, 1, none), '1단원 세포');
+  assert.equal(chapters.chapterIntroToSeed(withIntros, 7, none), '1단원 세포');
+  // 단원 사이면 다음 단원(글이 없으면 넣지 않는다)
+  assert.equal(chapters.chapterIntroToSeed(withIntros, 15, none), null);
+  assert.equal(chapters.chapterIntroToSeed(withIntros, 40, none), null);
+  // 그 단원 기록이나 노트지에 이미 있으면 다시 넣지 않는다
+  assert.equal(chapters.chapterIntroToSeed(withIntros, 4, () => ['1단원  세포\n광합성:엽록체']), null);
+  assert.equal(chapters.chapterIntroToSeed(withIntros, 4, none, '어제 노트\n\n1단원 세포'), null);
+
+  const read = file => fs.readFileSync(path.resolve(__dirname, '..', file), 'utf8');
+  const logger = read('components/SessionLogger.tsx');
+  assert.match(logger, /chapterIntroToSeed\(/);
+  assert.match(logger, /\$\{intro\}\\n/);
+  assert.match(read('components/SubjectPlanner.tsx'), /<ChapterIntroFields /);
+  assert.match(read('components/Analytics.tsx'), /chapterIntros: chapterIntroMap\(/);
+  assert.match(read('components/Analytics.tsx'), /withChapterIntros\(chapterParse\.chapters, stageEditForm\.chapterIntros\)/);
+});
+
+test('12월 19일: 계획의 학습일당 페이지 · 목표 완료 날짜 · 끝 페이지는 하나를 비우면 나머지로 정해진다', () => {
+  const plan = loadSource('utils/planEquation.ts');
+  const weekdays = [1, 2, 3, 4, 5]; // 월~금
+  // 2026-12-21(월)부터 12-31(목): 월~금 9일
+  assert.equal(plan.countStudyDays('2026-12-21', '2026-12-31', weekdays), 9);
+  assert.equal(plan.countStudyDays('2026-12-21', '2026-12-20', weekdays), 0);
+  assert.equal(plan.nthStudyDate('2026-12-21', 6, weekdays), '2026-12-28');
+  // 마감을 알면 하루 몫: 100쪽 ÷ 9일 → 12쪽
+  const perDay = plan.solvePlan({ fromKey: '2026-12-21', weekdays, pages: 100, startPage: 1, deadline: '2026-12-31', perDay: null, solve: 'perDay' });
+  assert.equal(perDay.perDay, 12);
+  assert.equal(perDay.studyDays, 9);
+  // 하루 몫을 알면 마감: 100쪽 ÷ 하루 20쪽 → 5학습일 → 12월 25일(금)
+  const date = plan.solvePlan({ fromKey: '2026-12-21', weekdays, pages: 100, startPage: 1, deadline: '', perDay: 20, solve: 'date' });
+  assert.equal(date.deadline, '2026-12-25');
+  // 끝 페이지를 비우면: 하루 10쪽 × 9일 → 90쪽, 1~90
+  const end = plan.solvePlan({ fromKey: '2026-12-21', weekdays, pages: 0, startPage: 1, deadline: '2026-12-31', perDay: 10, solve: 'end' });
+  assert.equal(end.endPage, 90);
+  assert.equal(plan.solvePlan({ fromKey: '2026-12-21', weekdays, pages: 100, startPage: 1, deadline: '2026-12-20', perDay: null, solve: 'perDay' }), null);
+  // 시작 날짜가 오늘보다 뒤면 그날부터 센다
+  assert.equal(plan.planCountFrom('2027-01-05', new Date(2026, 11, 19)), '2027-01-05');
+  assert.equal(plan.planCountFrom('2026-12-01', new Date(2026, 11, 19)), '2026-12-19');
+  // 어느 칸을 정할지: 덜 최근에 고친 쪽(한 번도 안 고쳤으면 학습일당 페이지), 끝 페이지를 비웠으면 끝 페이지
+  const pick = extra => plan.pickSolveField({ hasDeadline: true, hasPerDay: true, endEmpty: false, canSolveEnd: true, deadlineEditedAt: 1, perDayEditedAt: 2, ...extra });
+  assert.equal(pick({}), 'date');
+  assert.equal(pick({ deadlineEditedAt: 3 }), 'perDay');
+  assert.equal(pick({ hasPerDay: false }), 'perDay');
+  assert.equal(pick({ hasDeadline: false }), 'date');
+  assert.equal(pick({ endEmpty: true }), 'end');
+  assert.equal(pick({ endEmpty: true, canSolveEnd: false }), 'date');
+  assert.equal(pick({ hasDeadline: false, hasPerDay: false }), null);
+  const planner = fs.readFileSync(path.resolve(__dirname, '../components/SubjectPlanner.tsx'), 'utf8');
+  assert.match(planner, /data-testid="new-plan-per-day"/);
+  assert.match(planner, /data-testid="new-plan-equation"/);
+  assert.match(planner, /createNewStudyPlan\(name, startPage, effectivePages, date,/);
+});

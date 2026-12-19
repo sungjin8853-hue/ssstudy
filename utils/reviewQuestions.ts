@@ -16,7 +16,7 @@ import type { OpenTail } from './noteOpenTail';
 import { hasTopLevelUnion, joinSets, MASK, processOf, readConvertCell } from './abilityConvert';
 import type { ConvertInfo } from './abilityConvert';
 import { isNoteShorthandOn, relationMarks, trailingRelation } from './noteShorthand';
-import { hasQuoteMark, quotedMarkCuts, reviewQuotes } from './reviewQuote';
+import { hasQuoteMark, isBareWebLink, quotedMarkCuts, reviewQuotes } from './reviewQuote';
 import { fillFrame, isFrameTitle, placeUnderFrame, subFrameOf } from './noteFrame';
 import { normalizeNotePunctuation } from './notePunctuation';
 import { cellBlankAnswer, cellBlankStatement, renderCellPieces } from './questionStatement';
@@ -1803,7 +1803,12 @@ export function buildReviewQuestions(original: string): { questions: NoteQuestio
       if (list.some(other => other !== item && other.shown.size < item.shown.size && [...other.shown].every(key => item.shown.has(key)))) extra.add(item.question.key);
     });
   });
-  return { questions: extra.size ? questions.filter(question => !extra.has(question.key)) : questions, nodes };
+  /*
+   * 12월 19일 "논리어가 없는 텍스트는 문제에 내지마": 웹 주소는 외울 내용이 아니라 참고 링크다 —
+   * 묻는 쪽이나 답이 주소 하나뿐인 문제(`참고: https://…`)는 내지 않는다(주소가 다른 글과 한 칸에 섞이면 그대로 둔다)
+   */
+  const linkOnly = (question: NoteQuestion) => isBareWebLink(question.answer) || isBareWebLink(question.prompt);
+  return { questions: questions.filter(question => !extra.has(question.key) && !linkOnly(question)), nodes };
 }
 
 /**

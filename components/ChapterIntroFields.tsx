@@ -1,0 +1,39 @@
+import React from 'react';
+import type { SubjectChapter } from '../types';
+import { chapterKey } from '../utils/subjectChapters';
+
+/**
+ * 12월 19일 "단위 범위를 넣잖아 거기서 해당 범위에서 노트 처음에 무엇을 넣을지 미리 지정할 수 있게":
+ * 단원 범위마다 그 범위를 공부하기 시작할 때 정리노트 맨 앞에 써 둘 글. 비우면 아무것도 넣지 않는다.
+ * 한 쪽짜리 범위는 `1`처럼 한 숫자로 보인다(`1~1`로 쓰지 않아도 된다).
+ */
+export const ChapterIntroFields: React.FC<{
+  chapters: readonly SubjectChapter[];
+  intros: Readonly<Record<string, string>>;
+  onChange: (next: Record<string, string>) => void;
+  word: string;
+  testIdPrefix?: string;
+}> = ({ chapters, intros, onChange, word, testIdPrefix = 'chapter-intro' }) => {
+  if (!chapters.length) return null;
+  return (
+    <div data-testid={`${testIdPrefix}-list`} className="mt-1.5 space-y-1.5 rounded-xl border border-slate-200 bg-white p-2"
+      onClick={event => event.stopPropagation()}>
+      <p className="px-1 text-[12px] font-bold text-slate-500">범위마다 노트 처음에 쓸 글 · 선택 (그 범위를 시작할 때 노트 맨 앞에 들어가요)</p>
+      <div className="max-h-64 space-y-1.5 overflow-y-auto">
+        {chapters.map(chapter => {
+          const key = chapterKey(chapter);
+          const label = chapter.startPage === chapter.endPage ? `${chapter.startPage}` : key;
+          return (
+            <label key={key} className="flex items-start gap-2">
+              <span className="mt-1.5 w-[6.5rem] shrink-0 rounded-md bg-indigo-50 px-2 py-1 text-center text-[13px] font-black text-indigo-700">{label} {word}</span>
+              <textarea data-testid={`${testIdPrefix}-${key}`} rows={Math.min(4, Math.max(1, (intros[key] ?? '').split('\n').length))} value={intros[key] ?? ''}
+                placeholder="예: 1단원 세포의 구조"
+                onChange={event => onChange({ ...intros, [key]: event.target.value })}
+                className="min-h-[2.25rem] w-full resize-y rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[15px] font-bold text-slate-800 outline-none focus:ring-4 focus:ring-indigo-500/10" />
+            </label>
+          );
+        })}
+      </div>
+    </div>
+  );
+};

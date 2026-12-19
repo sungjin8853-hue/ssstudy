@@ -15,7 +15,7 @@ import { reviewIntakeInfo } from '../utils/reviewIntake';
 import type { ReviewIntake } from '../utils/reviewIntake';
 import { ReviewIntakeSection } from './ReviewIntakeSection';
 import { BASIC_REVIEW_DETAIL_PREFIX, createRepeatedSubjectReview, getRepeatedReviewRange, getReviewDetailKey, getReviewStartPage, willWaitForReview } from '../utils/review';
-import { endPageForSolved, pagesBetween, positionAfterSolved, splitByChapter } from '../utils/subjectChapters';
+import { chapterIntroToSeed, endPageForSolved, pagesBetween, positionAfterSolved, splitByChapter } from '../utils/subjectChapters';
 import { chapterBoundedPomodoroMinutes, chapterPagesLeftFrom, createPageMeasurement, getAutoSolvedPageCount, getLogProgressPages, getMeasurementGoalEndPage, getMeasurementRemainingPages, getPomodoroPageTarget, getPomodoroProgress, getSessionTimes, isPomodoroGoalExceeded, PomodoroPlan } from '../utils/measurement';
 import { applyReviewGateOutcomes, getDueReviewGateRetries, getDueReviewGateQuestionKeys, getReviewGateQuestionKeys, getReviewGateRetryKeys, getReviewQuestionSchedules, parseReviewGateMemo, previewReviewCompletionIntervals, ReviewGateOutcome } from '../utils/reviewGate';
 import { REVIEW_MASK_INTERVAL_MS, calculateQuestionPerformance, getPracticeBatch, gradeReviewPractice, previewGradeIntervals, reconcileReviewPractice, startReviewPractice, ReviewPractice, ReviewGrade } from '../utils/reviewPractice';
@@ -30,7 +30,6 @@ import { formatResponseSeconds, recommendReviewGrade } from '../utils/gradeRecom
 import { basicReviewFeedbackOf, formatSpeed, gradeSubjectCard, mostCommonFirstGrade, pastSessions, previewSubjectIntervals, recommendSubjectGrade, speedPerHour, SUBJECT_GRADE_LABELS, SUBJECT_GRADES, summarizeSpeedFeedback } from '../utils/subjectFeedback';
 import type { FeedbackKind, SubjectGrade } from '../utils/subjectFeedback';
 import { ReviewQuestionContent } from './ReviewQuestionContent';
-import { ReviewNoteSummary } from './ReviewNoteSummary';
 import { copyText } from '../utils/copyText';
 import { getReviewMemoOutlineText } from '../utils/reviewMemo';
 import { DEFAULT_PAGE_LABEL, formatRecommendedRanges, getPageLabel, pagePositionLabel } from '../utils/pageLabel';
@@ -43,6 +42,7 @@ import { startRest } from '../utils/restTimer';
 import { formatPageSpans, unsolvedPagesAfter } from '../utils/unsolvedPages';
 import { hasLogicMark, memoLineText } from '../utils/noteLogicMarks';
 import { MemoryFlashcards } from './MemoryFlashcards';
+import { ReviewNotePages } from './ReviewNotePages';
 import { NoteSetEditContext, NoteSetSourceContext, ReviewMemoEditor } from './ReviewMemoEditor';
 import type { NoteSetRewriter } from './ReviewMemoEditor';
 import { withSessionCriterion } from '../utils/noteSets';
@@ -1869,7 +1869,20 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
       .map(log => ({ logId: log.id, memo: log.reviewMemo ?? '' }));
     sheetPartsRef.current = parts;
     sheetUpdatesRef.current = [];
-    setReviewMemo(mergeSheetParts(parts));
+    const merged = mergeSheetParts(parts);
+    // 12월 19일: 지금 공부할 페이지가 든 단원에 "노트 처음 글"을 정해 두었으면, 그 단원을 처음 시작할 때 새로 쓰는 노트 맨 앞에 넣는다
+    // (이어 붙은 노트 뒤 = 이번 기록의 노트 시작). 그 단원의 기록 노트나 노트지에 이미 있으면 다시 넣지 않는다
+    const stageId = activeSubjectStage?.id || subject?.id;
+    const intro = subject ? chapterIntroToSeed(
+      stageChapters,
+      activeSubjectStage?.currentPage || subject.completedPages + 1,
+      chapter => logs
+        .filter(log => log.subjectId === subject.id && (log.subjectStageId || subject.id) === stageId
+          && (log.startPage ?? 0) <= chapter.endPage && (log.endPage ?? log.startPage ?? 0) >= chapter.startPage)
+        .map(log => log.reviewMemo ?? ''),
+      merged
+    ) : null;
+    setReviewMemo(intro ? `${merged ? `${merged}\n\n` : ''}${intro}\n` : merged);
     setReviewMemoDocument(undefined);
   };
 
@@ -2939,17 +2952,9 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
             {maskedByItem.some(entry => entry.maskedKeys.length > 0) && (
               <p className="text-sm font-medium leading-relaxed text-slate-700">이번에 물어본 답과 복습 간격이 8일에 닿은 답은 가려져요. 가려진 칸을 누르면 원문이 보이고, 다시 누르면 가려져요.</p>
             )}
-            {maskedByItem.map(({ item, maskedKeys }) => (
-              <section key={item.log.id} className="space-y-2">
-                <h4 className="text-sm font-bold text-slate-700">{item.range} · 정리노트</h4>
-                {/* 문제를 다 푼 뒤: 지금 복습한 곳과 그 바로 뒤의 풀지 않은 곳(2일: 보여 주기만) */}
-                <p data-testid="review-pages" className="text-sm font-bold text-slate-600">
-                  복습한 곳 {pagePositionLabel(pageLabel)}.{item.range}
-                  {item.unsolved && <span data-testid="review-unsolved" className="ml-2 rounded-md bg-amber-100 px-2 py-0.5 text-amber-900">풀지 않은 곳 {item.unsolved}</span>}
-                </p>
-                <ReviewNoteSummary memo={item.memo} maskedKeys={maskedKeys} />
-              </section>
-            ))}
+            {/* 12월 19일: 줄줄이 늘어놓지 않고 정리노트 보기처럼 한 쪽씩 넘겨 본다(지금 복습한 곳 · 바로 뒤의 풀지 않은 곳도 함께) */}
+            <ReviewNotePages positionLabel={pagePositionLabel(pageLabel)}
+              items={maskedByItem.map(({ item, maskedKeys }) => ({ key: item.log.id, range: item.range, unsolved: item.unsolved, memo: item.memo, maskedKeys }))} />
           </div>
         )}
         feedback={basicFeedback && isGateReviewComplete && gateQuestionGrade ? (() => {
