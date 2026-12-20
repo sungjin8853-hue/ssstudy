@@ -2,6 +2,7 @@ import type { StudyLog, Subject } from '../types';
 import { getLogProgressPages, getLogStudyDate } from './schedule';
 import { fsrsIntervalMs, fsrsReview } from './fsrs';
 import { registerPendingLog } from './review';
+import { retagAfterReplace } from './similarCells';
 import { pastSessions, previousUnitSpeed, recommendSubjectGrade, speedPerHour, SUBJECT_GRADE_RATING } from './subjectFeedback';
 import type { SubjectGrade } from './subjectFeedback';
 
@@ -86,7 +87,9 @@ export const simplifyAutoLog = (logs: StudyLog[], logId: string): { logs: StudyL
   if (previous.photoBase64 && incoming.photoBase64) return { logs, id: logId };
   const merged = mergeStudyLogs(previous, { ...incoming, photoBase64: undefined });
   const withPhoto = { ...merged, photoBase64: previous.photoBase64 ?? incoming.photoBase64 };
-  return { logs: logs.filter(log => log.id !== incoming.id).map(log => (log.id === previous.id ? withPhoto : log)), id: previous.id };
+  // 12월 20일 비슷한 셀: 뒤 기록을 가리키던 태그는 앞 기록으로 옮기고, 합친 노트로 태그를 다시 찾는다(뒤 기록의 태그가 사라지지 않게)
+  const combined = logs.filter(log => log.id !== incoming.id).map(log => (log.id === previous.id ? withPhoto : log));
+  return { logs: retagAfterReplace(combined, [incoming.id], withPhoto), id: previous.id };
 };
 
 const totals = (list: readonly StudyLog[]) => list.reduce((sum, log) => ({

@@ -1,7 +1,8 @@
 import type { StudyLog } from '../types';
 import { findSimilarCellTags, scanNoteStatements, statementCells, statementHead, type SimilarCellTag } from './noteMerge';
 import { buildReviewQuestions, type NoteQuestion } from './reviewQuestions';
-import { withLogShorthand } from './noteShorthand';
+import { isNoteShorthandOn, withLogShorthand } from './noteShorthand';
+import { hasLogicMark } from './noteLogicMarks';
 
 /**
  * 12월 20일 "기존 합치기를 변형하여 비슷한 것은 해당 위치에 태그하는 방식으로 저장하고 이후 문제를 낼 때 태그를 한 셀들도 조그맣게 보여주기"
@@ -38,6 +39,18 @@ export const withSimilarCellTags = <T extends NoteOwner>(log: T, logs: readonly 
   return { ...log, similarCells: tags };
 };
 
+/**
+ * 기록을 합치거나(자동 복습의 1시간 안 이어 한 공부) 고쳐 바꾸면(학습량 변경) 없어진 기록 id를 가리키던 태그를 남은 기록으로 옮기고,
+ * 남은 기록의 태그는 합친 노트로 다시 찾는다
+ */
+export const retagAfterReplace = <T extends NoteOwner>(logs: readonly T[], removedIds: readonly string[], kept: T): T[] => {
+  const removed = new Set(removedIds.filter(id => id !== kept.id));
+  const moved = removed.size === 0 ? logs : logs.map(log => (log.similarCells?.some(tag => removed.has(tag.otherLogId))
+    ? { ...log, similarCells: log.similarCells.map(tag => (removed.has(tag.otherLogId) ? { ...tag, otherLogId: kept.id } : tag)) }
+    : log));
+  return moved.map(log => (log.id === kept.id ? withSimilarCellTags(log, moved) : log));
+};
+
 export interface SimilarCellView {
   key: string;
   /** 비슷한 칸이 든 줄 글(분류기준 표시는 뺀다) */
@@ -51,7 +64,7 @@ export interface SimilarCellView {
 const nodesCache = new Map<string, ReturnType<typeof buildReviewQuestions>['nodes']>();
 const nodesOf = (owner: NoteOwner) => {
   const memo = owner.reviewMemo ?? '';
-  const key = `${owner.subjectId}\u0000${memo}`;
+  const key = `${owner.subjectId}\u0000${withLogShorthand(owner, () => isNoteShorthandOn()) ? 1 : 0}\u0000${memo}`;
   let nodes = nodesCache.get(key);
   if (!nodes) {
     nodes = withLogShorthand(owner, () => buildReviewQuestions(memo).nodes);
@@ -80,6 +93,10 @@ const questionHeads = (owner: NoteOwner, question: NoteQuestion) => {
   return heads;
 };
 
+/** 칸 안의 값들: 따옴표 · 괄호 · `{ }` · `[ ]` 표시를 빼고 논리어(`,` `-` `=`)로 나눈 것 */
+const cellValues = (cell: string) => norm(statementHead(cell).name || cell)
+  .replace(/^(\[[^\]]*\])+/, '').replace(/['"‘’“”(){}*]/g, '').split(/[,\-=]/).filter(Boolean);
+
 const pageLabel = (owner: NoteOwner) => {
   const { startPage, endPage } = owner;
   if (!startPage) return '';
@@ -90,7 +107,7 @@ const pageLabel = (owner: NoteOwner) => {
 const lineOf = (owner: NoteOwner, cell: string) => {
   const name = norm(statementHead(cell).name || cell);
   const found = withLogShorthand(owner, () => scanNoteStatements(owner.reviewMemo ?? ''))
-    .find(statement => statementHead(statement.text).name === name);
+    .find(statement => statementHead(statement.text).name === name && !hasLogicMark(statement.text));
   return found ? found.text.trim().replace(/^(\[[^\]\n]*\]\s*)+/, '') : null;
 };
 
@@ -126,8 +143,8 @@ export const similarCellsForQuestion = (owner: NoteOwner, question: NoteQuestion
       const key = `${target.logId}\u0000${norm(text)}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      // 정답이 든 줄이거나, 이 문제가 비슷한 그 칸 자체를 묻는 것이면(비슷한 글이 정답을 짐작하게 한다) 정답 확인 뒤에 보인다
-      const asksCell = answer.length > 0 && answer.includes(norm(statementHead(target.own).name || target.own));
+      // 정답이 든 줄이거나, 이 문제가 비슷한 그 칸 자체(칸 안 값 하나라도)를 묻는 것이면(비슷한 글이 정답을 짐작하게 한다) 정답 확인 뒤에 보인다
+      const asksCell = answer.length > 0 && cellValues(target.own).some(value => answer.includes(value));
       views.push({ key, text, pages: other.id === owner.id ? '' : pageLabel(other), hidden: asksCell || (answer.length > 0 && norm(text).includes(answer)) });
     }
     return views;

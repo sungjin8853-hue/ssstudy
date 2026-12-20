@@ -25,7 +25,7 @@ import { applyReviewGateOutcomes, applyReviewRemoval, clearReviewGateRetries, co
 import { readEditIntake } from './utils/reviewEditIntake';
 import { mergeNoteIntoEarlier } from './utils/noteMerge';
 import { recordNoteMerges } from './utils/noteMergeLog';
-import { withSimilarCellTags } from './utils/similarCells';
+import { retagAfterReplace, withSimilarCellTags } from './utils/similarCells';
 import { autoReviewHoursOf, chooseAutoReviewGrade, flushFilledAutoGroups, registerAutoReview } from './utils/autoReview';
 import { excludeLogFromReview } from './utils/reviewDelete';
 import { addLogToReview, removeLogFromReview } from './utils/studyRecord';
@@ -667,11 +667,12 @@ const App: React.FC = () => {
 
     // 단위 복습 대기였던 기록을 고쳐 저장하면 대기를 그대로 유지한다(이미 복습에 등록된 기록의 일정은 건드리지 않는다)
     const keepsUnitReviewPending = logsToReplace.some(log => log.unitReviewPending);
+    // 12월 20일 비슷한 셀: 고친 노트로 태그를 다시 찾고, 합쳐져 없어진 기록을 가리키던 태그는 남은 기록으로 옮긴다
     setLogs(prev => {
       const rest = prev.filter(log => !logIds.includes(log.id));
-      if (!keepsUnitReviewPending) return [...rest, enrichedLog];
+      if (!keepsUnitReviewPending) return retagAfterReplace([...rest, enrichedLog], logIds, enrichedLog);
       const result = applyUnitReviewRegistration(subject, rest, enrichedLog);
-      return [...result.logs, result.incoming];
+      return retagAfterReplace([...result.logs, result.incoming], logIds, result.incoming);
     });
     setSubjects(prev => prev.map(subjectItem => {
       const removedPages = logsToReplace

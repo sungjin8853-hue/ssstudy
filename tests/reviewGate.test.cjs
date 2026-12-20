@@ -13392,3 +13392,43 @@ test('12월 20일: 비슷한 셀 — 저장할 때 새 기록에 남기고, 문�
   const practice = fs.readFileSync(path.resolve(__dirname, '../components/NotePractice.tsx'), 'utf8');
   assert.match(practice, /<WithSimilarCells owner=\{current\.log\}/);
 });
+
+test('12월 20일 점검: 비슷한 셀 — 링크 칸은 빼고, 따옴표 · 괄호 칸을 묻는 문제도 가리고, 기록을 합치거나 바꿔도 태그를 잃지 않는다', () => {
+  const { findSimilarCellTags } = loadSource('utils/noteMerge.ts');
+  const { withSimilarCellTags, similarCellsForQuestion, retagAfterReplace } = loadSource('utils/similarCells.ts');
+  const { buildReviewQuestions } = loadSource('utils/reviewQuestions.ts');
+  const { simplifyAutoLog } = loadSource('utils/autoReview.ts');
+  assert.deepEqual(findSimilarCellTags('https://example.com/b : 설명', [{ id: 'e', memo: 'https://example.com/a : 설명' }], 'n'), []);
+  assert.deepEqual(findSimilarCellTags('www.naver.com/y : 링크', [{ id: 'e', memo: 'www.naver.com/x : 링크' }], 'n'), []);
+  const pick = (memo, answer) => buildReviewQuestions(memo).questions.find(question => question.answer === answer);
+  const quoted = { id: 'a', subjectId: 's', timestamp: '2026-12-01T00:00:00.000Z', reviewMemo: "'세포막' : 리터럴" };
+  const quotedNew = withSimilarCellTags({ id: 'b', subjectId: 's', timestamp: '2026-12-02T00:00:00.000Z', reviewMemo: "'세포벽' : 문자" }, [quoted]);
+  assert.equal(similarCellsForQuestion(quoted, pick(quoted.reviewMemo, '세포막'), [quoted, quotedNew])[0].hidden, true, "따옴표 칸 '세포막'을 묻는 문제");
+  const grouped = { id: 'a', subjectId: 's', timestamp: '2026-12-01T00:00:00.000Z', reviewMemo: '(세포막, 핵) : 경계' };
+  const groupedNew = withSimilarCellTags({ id: 'b', subjectId: 's', timestamp: '2026-12-02T00:00:00.000Z', reviewMemo: '(세포벽, 핵) : 바깥' }, [grouped]);
+  assert.ok(similarCellsForQuestion(groupedNew, pick(groupedNew.reviewMemo, '세포벽'), [grouped, groupedNew]).every(item => item.hidden), '괄호로 묶은 칸 안 값을 묻는 문제');
+  // 자동 복습: 1시간 안에 이어 한 공부를 앞 기록에 합치면 뒤 기록의 태그를 합친 기록에서 다시 찾는다
+  const base = { subjectId: 's', subjectStageId: 's', pageCountIsExplicit: true, timeSpentMinutes: 20, unitReviewPending: true, autoReviewWaiting: true, studyDate: '2026-12-05' };
+  const older = { ...base, id: 'o', startPage: 1, endPage: 2, pagesRead: 2, timestamp: '2026-12-04T01:00:00.000Z', reviewMemo: '세포막 : 막', unitReviewPending: false, autoReviewWaiting: undefined, studyDate: '2026-12-04' };
+  const first = { ...base, id: 'p1', startPage: 3, endPage: 4, pagesRead: 2, timestamp: '2026-12-05T01:00:00.000Z', reviewMemo: '핵 : 유전' };
+  const second = withSimilarCellTags({ ...base, id: 'p2', startPage: 5, endPage: 6, pagesRead: 2, timestamp: '2026-12-05T01:30:00.000Z', reviewMemo: '세포벽 : 벽', autoReviewWaiting: undefined, autoReviewQueued: true }, [older, first]);
+  assert.equal(second.similarCells.length, 1);
+  const combined = simplifyAutoLog([older, first, second], 'p2');
+  assert.equal(combined.id, 'p1');
+  assert.deepEqual(combined.logs.find(log => log.id === 'p1').similarCells, [{ cell: '세포벽', otherLogId: 'o', otherCell: '세포막' }]);
+  // 학습량 변경으로 두 기록을 하나로 바꾸면, 없어진 기록을 가리키던 뒤 기록의 태그를 남은 기록으로 옮긴다
+  const x1 = { id: 'x1', subjectId: 's', timestamp: '2026-12-01T00:00:00.000Z', reviewMemo: '핵 : 유전' };
+  const x2 = { id: 'x2', subjectId: 's', timestamp: '2026-12-01T01:00:00.000Z', reviewMemo: '세포막 : 막' };
+  const later = withSimilarCellTags({ id: 'z', subjectId: 's', timestamp: '2026-12-03T00:00:00.000Z', reviewMemo: '세포벽 : 벽' }, [x1, x2]);
+  assert.equal(later.similarCells[0].otherLogId, 'x2');
+  const replaced = { id: 'x1', subjectId: 's', timestamp: '2026-12-01T01:00:00.000Z', reviewMemo: '핵 : 유전\n세포막 : 막' };
+  const after = retagAfterReplace([later, replaced], ['x1', 'x2'], replaced);
+  assert.equal(after.find(log => log.id === 'z').similarCells[0].otherLogId, 'x1');
+  assert.equal(similarCellsForQuestion(after.find(log => log.id === 'z'), pick(later.reviewMemo, '벽'), after).length, 1);
+  // 복습에서 뺀 줄(`[!]`)은 태그하지도, 비슷한 셀로 보이지도 않는다
+  assert.deepEqual(findSimilarCellTags('세포벽 : 벽', [{ id: 'e', memo: '[!] 세포막 : 막' }], 'n'), []);
+  const marked = after.map(log => (log.id === 'x1' ? { ...log, reviewMemo: '핵 : 유전\n[!] 세포막 : 막' } : log));
+  assert.deepEqual(similarCellsForQuestion(marked.find(log => log.id === 'z'), pick(later.reviewMemo, '벽'), marked), []);
+  const app = fs.readFileSync(path.resolve(__dirname, '../App.tsx'), 'utf8');
+  assert.match(app, /return retagAfterReplace\(\[\.\.\.rest, enrichedLog\], logIds, enrichedLog\)/);
+});

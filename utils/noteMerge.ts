@@ -3,7 +3,8 @@ import { isReviewSlash } from './reviewSlash';
 import { REVIEW_MEMO_TOGGLE_END, REVIEW_MEMO_TOGGLE_START } from './reviewMemo';
 import { blankTitleCriteria, noteCriterionOf, parseCriterionLabels, splitTitleCriteria, topLevelCuts } from './noteDiagram';
 import { isNoteShorthandOn, relationMarks, trailingRelation } from './noteShorthand';
-import { reviewQuotes } from './reviewQuote';
+import { findWebLinks, reviewQuotes } from './reviewQuote';
+import { hasLogicMark } from './noteLogicMarks';
 import { matchingBracket } from './setExpression';
 import { openTailOf } from './noteOpenTail';
 import { expandSlashLinesMapped, nestRowsOf } from './noteNest';
@@ -705,6 +706,10 @@ export const findSimilarCellTags = (newMemo: string, earlier: readonly MergeSour
     const sName = nameOf(s.chain.fields[0]);
     const eName = nameOf(e.chain.fields[0]);
     if (!sName || !eName || sName === eName) return;
+    // 복습에서 뺀 줄(`[!]`, 논리에 안 맞는 값)은 견주지 않는다
+    if (hasLogicMark(s.statement.text) || hasLogicMark(e.statement.text)) return;
+    // 웹 링크 칸은 주소 글자가 비슷할 뿐이라 태그하지 않는다
+    if (findWebLinks(s.chain.fields[0]).length || findWebLinks(e.chain.fields[0]).length) return;
     if (!samePosition(positionOf(s.statement, s.chain), positionOf(e.statement, e.chain))) return;
     if (!isSimilarCellText(sName, eName)) return;
     const key = `${sName}\u0000${otherLogId}\u0000${eName}`;
