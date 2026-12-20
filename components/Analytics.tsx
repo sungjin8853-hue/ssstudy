@@ -14,6 +14,7 @@ import { insertSiblingOrder, joinWithAnd, orderSiblings, SiblingRef } from '../u
 import { analyzeSubjectSpeed, buildGroupSpeed, describeSpeedGrowth, PlanUnit, SpeedUnit, sumOf, summarizeFolderSpeed, summarizeUnitAmount, summarizeUnitGrowth, unitAmountGrowthOf, unitGrowthOf } from '../utils/speedGrowth';
 import { buildDueReviewWeekCells, buildPlanReviewCells, buildWeekPlan, currentPlanStageId, getWeekdayMinutesPerPage, mergeWeekCells, resolveSavedWeekdayPages, setWeekdayMinutes, stepWeekdayMinutes, stepWeekdayPages, toggleStudyWeekday, WeekCell, withPlanTimes } from '../utils/weekPlan';
 import { DEFAULT_PAGE_LABEL, getPageLabel, MAX_PAGE_LABEL_LENGTH, normalizePageLabel, pagePositionLabel, pageWord } from '../utils/pageLabel';
+import { autoReviewPagesOf } from '../utils/autoReview';
 import { DAY_MS, estimateReviewSubjectCompletion, estimateStageSchedule, formatEstimatedDate, SubjectStage } from '../utils/completionEstimate';
 import {
   calculateFreshWeekdayPagePlan,
@@ -150,6 +151,8 @@ export const Analytics: React.FC<Props> = ({
     alwaysBasicReview: boolean;
     autoReviewRegister: boolean;
     autoReviewHours: number;
+    autoReviewBy: 'hours' | 'pages';
+    autoReviewPages: number;
   } | null>(null);
   const reviewSubjectIdSet = useMemo(() => (
     new Set(subjects.flatMap(getAllSubjectReviewIds))
@@ -533,7 +536,9 @@ export const Analytics: React.FC<Props> = ({
       isRequired: subject.isRequired ?? false,
       alwaysBasicReview: Boolean(subject.alwaysBasicReview),
       autoReviewRegister: Boolean(subject.autoReviewRegister),
-      autoReviewHours: subject.autoReviewHours ?? 1
+      autoReviewHours: subject.autoReviewHours ?? 1,
+      autoReviewBy: subject.autoReviewBy === 'pages' ? 'pages' : 'hours',
+      autoReviewPages: autoReviewPagesOf(subject)
     });
   };
 
@@ -1317,6 +1322,9 @@ export const Analytics: React.FC<Props> = ({
                                 alwaysBasicReview: editForm.alwaysBasicReview || undefined,
                                 autoReviewRegister: editForm.autoReviewRegister || undefined,
                                 autoReviewHours: editForm.autoReviewRegister ? editForm.autoReviewHours : sub.autoReviewHours,
+                                // 12월 20일: 모을 양을 페이지로(끄면 예전 값을 그대로 둔다)
+                                autoReviewBy: editForm.autoReviewRegister ? (editForm.autoReviewBy === 'pages' ? 'pages' : undefined) : sub.autoReviewBy,
+                                autoReviewPages: editForm.autoReviewRegister && editForm.autoReviewBy === 'pages' ? editForm.autoReviewPages : sub.autoReviewPages,
                               };
                               // 학습 요일 · 요일별 페이지는 수정 중에 한 주 필요 시간 밑에 나오는 칸에서 바로 고치므로 여기서는 그대로 둔다(마감일이 바뀌면 그 비율대로 페이지만 다시 나눈다)
                               // 아무것도 고치지 않고 저장하면 아무것도 바꾸지 않는다(30일): 계획 · 계획 시작일 · 저장된 과목 모두 그대로
@@ -1327,10 +1335,12 @@ export const Analytics: React.FC<Props> = ({
                                 && JSON.stringify(updatedSubject.followUpSubjects ?? []) === JSON.stringify(original.followUpSubjects ?? [])
                                 && Boolean(updatedSubject.alwaysBasicReview) === Boolean(original.alwaysBasicReview)
                                 && Boolean(updatedSubject.autoReviewRegister) === Boolean(original.autoReviewRegister)
-                                && (updatedSubject.autoReviewHours ?? 1) === (original.autoReviewHours ?? 1);
+                                && (updatedSubject.autoReviewHours ?? 1) === (original.autoReviewHours ?? 1)
+                                && (updatedSubject.autoReviewBy ?? 'hours') === (original.autoReviewBy ?? 'hours')
+                                && autoReviewPagesOf(updatedSubject) === autoReviewPagesOf(original);
                               if (original && !unchanged) {
-                                const { name, followUpSubjects, targetDate, tagIds, isRequired, alwaysBasicReview, autoReviewRegister, autoReviewHours } = updatedSubject;
-                                const next: Subject = { ...original, name, followUpSubjects, targetDate, tagIds, isRequired, alwaysBasicReview, autoReviewRegister, autoReviewHours };
+                                const { name, followUpSubjects, targetDate, tagIds, isRequired, alwaysBasicReview, autoReviewRegister, autoReviewHours, autoReviewBy, autoReviewPages } = updatedSubject;
+                                const next: Subject = { ...original, name, followUpSubjects, targetDate, tagIds, isRequired, alwaysBasicReview, autoReviewRegister, autoReviewHours, autoReviewBy, autoReviewPages };
                                 // 마감일이나 후행과목이 바뀌면 계획을 다시 세우는 것이라 단계별 계획 시간(공부 + 복습)도 새로 적는다
                                 const replanned = next.targetDate !== original.targetDate || JSON.stringify(next.followUpSubjects || []) !== JSON.stringify(original.followUpSubjects || [])
                                   ? withPlanTimes(subjects, logs, next) : next;
@@ -1506,7 +1516,10 @@ export const Analytics: React.FC<Props> = ({
                         <AutoReviewToggle dark value={Boolean(editForm?.autoReviewRegister)}
                           onChange={value => setEditForm(prev => (prev ? { ...prev, autoReviewRegister: value } : prev))}
                           hours={editForm?.autoReviewHours ?? 1}
-                          onHoursChange={hours => setEditForm(prev => (prev ? { ...prev, autoReviewHours: hours } : prev))} testId="edit-auto-review" />
+                          onHoursChange={hours => setEditForm(prev => (prev ? { ...prev, autoReviewHours: hours } : prev))}
+                          by={editForm?.autoReviewBy ?? 'hours'} onByChange={by => setEditForm(prev => (prev ? { ...prev, autoReviewBy: by } : prev))}
+                          pages={editForm?.autoReviewPages} onPagesChange={pages => setEditForm(prev => (prev ? { ...prev, autoReviewPages: pages } : prev))}
+                          pageLabel={getPageLabel(sub)} testId="edit-auto-review" />
                       </div>
                     )}
                   </div>

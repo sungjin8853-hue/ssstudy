@@ -6,6 +6,7 @@ import { DEFAULT_GROWTH_PAGE_UNIT, getGrowthUnitSize } from '../utils/pageGrowth
 import { parseChapterText, withChapterIntros } from '../utils/subjectChapters';
 import { pickSolveField, planCountFrom, solvePlan } from '../utils/planEquation';
 import { ChapterIntroFields } from './ChapterIntroFields';
+import { DEFAULT_AUTO_REVIEW_PAGES } from '../utils/autoReview';
 import { DEFAULT_PAGE_LABEL, MAX_PAGE_LABEL_LENGTH, normalizePageLabel, pageWord } from '../utils/pageLabel';
 import {
   freshWeekdayPagePlan,
@@ -63,6 +64,9 @@ export const SubjectPlanner: React.FC<Props> = ({ onAddSubject }) => {
   // 23일: 과목을 만들 때 자동 복습 넣기를 켤 수 있다(끄면 "복습에 넣기"를 누를 때만 들어간다)
   const [autoReviewRegister, setAutoReviewRegister] = useState(false);
   const [autoReviewHours, setAutoReviewHours] = useState(1);
+  // 12월 20일: 모을 양을 페이지로도
+  const [autoReviewBy, setAutoReviewBy] = useState<'hours' | 'pages'>('hours');
+  const [autoReviewPages, setAutoReviewPages] = useState(DEFAULT_AUTO_REVIEW_PAGES);
   const [alwaysBasicReview, setAlwaysBasicReview] = useState(false);
   const [growthPageUnit, setGrowthPageUnit] = useState(DEFAULT_GROWTH_PAGE_UNIT);
   const [noPageUnit, setNoPageUnit] = useState(false);
@@ -128,6 +132,7 @@ export const SubjectPlanner: React.FC<Props> = ({ onAddSubject }) => {
       ...(initialMinutes.trim() && Number.isFinite(initial) && initial > 0 ? { initialAverageTimePerPage: initial } : {}),
       ...(alwaysBasicReview ? { alwaysBasicReview: true } : {}),
       ...(autoReviewRegister ? { autoReviewRegister: true, autoReviewHours } : {}),
+      ...(autoReviewRegister && autoReviewBy === 'pages' ? { autoReviewBy: 'pages' as const, autoReviewPages } : {}),
       // 12월 19일 점검: 시작 날짜가 뒤면 그날부터 나눈다(학습일당 페이지 칸의 계산과 같은 날 수)
       scheduledWeekdayPages: freshWeekdayPagePlan(nextSubject)
     });
@@ -294,7 +299,8 @@ export const SubjectPlanner: React.FC<Props> = ({ onAddSubject }) => {
             </p>
           )}
           <AlwaysBasicReviewToggle value={alwaysBasicReview} onChange={setAlwaysBasicReview} testId="new-plan-always-basic-review" />
-          <AutoReviewToggle value={autoReviewRegister} onChange={setAutoReviewRegister} hours={autoReviewHours} onHoursChange={setAutoReviewHours} testId="new-plan-auto-review" />
+          <AutoReviewToggle value={autoReviewRegister} onChange={setAutoReviewRegister} hours={autoReviewHours} onHoursChange={setAutoReviewHours}
+            by={autoReviewBy} onByChange={setAutoReviewBy} pages={autoReviewPages} onPagesChange={setAutoReviewPages} pageLabel={normalizePageLabel(pageLabel)} testId="new-plan-auto-review" />
           <PlanPriorityNote />
           <p className="px-1 text-[13px] font-bold text-slate-500">
             학습 측정 자동 선택에서는 필수가 먼저 나오고, 같은 그룹 안에서는 예상 시간이 짧은 과목부터 선택됩니다.

@@ -26,6 +26,40 @@ export const autoReviewHoursOf = (subject: Pick<Subject, 'autoReviewHours'> | un
   return Number.isFinite(hours) && hours >= 0 ? hours : DEFAULT_AUTO_REVIEW_HOURS;
 };
 
+/**
+ * 12월 20일 "1복습 하나에 모을 공부시간 페이지로도": 모을 양을 시간 대신 페이지(진척 페이지 합)로도 정한다.
+ * 시간은 기록의 공부 시간 합, 페이지는 기록의 진척 페이지 합(단원 사이 건너뜀을 뺀 것, 계획의 페이지와 같다). 0이면 둘 다 저장할 때마다 넣는다.
+ */
+export const DEFAULT_AUTO_REVIEW_PAGES = 10;
+export type AutoReviewGoal = { by: 'hours'; hours: number } | { by: 'pages'; pages: number };
+
+export const autoReviewPagesOf = (subject: Pick<Subject, 'autoReviewPages'> | undefined) => {
+  const pages = Number(subject?.autoReviewPages);
+  return Number.isFinite(pages) && pages >= 0 ? pages : DEFAULT_AUTO_REVIEW_PAGES;
+};
+
+export const autoReviewGoalOf = (subject: Pick<Subject, 'autoReviewBy' | 'autoReviewHours' | 'autoReviewPages'> | undefined): AutoReviewGoal => (
+  subject?.autoReviewBy === 'pages' ? { by: 'pages', pages: autoReviewPagesOf(subject) } : { by: 'hours', hours: autoReviewHoursOf(subject) }
+);
+
+/** 숫자만 주면 시간(예전 부르는 법) */
+const goalOf = (goal: number | AutoReviewGoal | undefined): AutoReviewGoal => (
+  typeof goal === 'number' ? { by: 'hours', hours: goal } : goal ?? { by: 'hours', hours: DEFAULT_AUTO_REVIEW_HOURS }
+);
+
+/** 모은 공부: 시간(분) · 페이지 */
+export const autoReviewCollected = (group: readonly StudyLog[]) => ({
+  minutes: group.reduce((sum, log) => sum + (Number(log.timeSpentMinutes) || 0), 0),
+  pages: group.reduce((sum, log) => sum + (Number(getLogProgressPages(log)) || 0), 0)
+});
+
+/** 모은 공부가 정한 양만큼 찼는가 */
+export const autoReviewFilled = (group: readonly StudyLog[], goal: number | AutoReviewGoal | undefined) => {
+  const target = goalOf(goal);
+  const { minutes, pages } = autoReviewCollected(group);
+  return target.by === 'pages' ? pages >= target.pages - 1e-9 : minutes >= target.hours * 60 - 1e-9;
+};
+
 const isStudyLog = (log: StudyLog) => !log.isRepeatReview && !log.reviewParentSubjectId;
 const stageOf = (log: StudyLog) => log.subjectStageId || log.subjectId;
 const endMs = (log: StudyLog) => Date.parse(log.timestamp);
@@ -131,13 +165,13 @@ export const registerAutoGroup = (logs: StudyLog[], memberIds: readonly string[]
 
 /**
  * 막 저장한 기록 하나(logId)를 자동 복습에 넣는다(10일 "이전처럼": 4일 방식으로 되돌림): 1시간 안에 이어 한 공부면 앞 기록에 합치고, 같은 단계에 모은 공부 시간이
- * hours만큼 차면(또는 force: 바로 복습 넣기 · 과목을 다 끝냄) 모은 기록을 한 묶음으로 넣는다. 아니면 모으는 중으로 둔다.
+ * 정한 양(시간 또는 12월 20일부터 페이지)만큼 차면(또는 force: 바로 복습 넣기 · 과목을 다 끝냄) 모은 기록을 한 묶음으로 넣는다. 아니면 모으는 중으로 둔다.
  * 다른 단계에 모으던 기록은 단계가 바뀐 것이니 먼저 넣는다. 대기 중이 아니면 그대로 돌려준다.
  * 켜기 전에 저장한 대기 기록(autoReviewWaiting이 아닌 것)은 건드리지 않는다(9일).
  * 묶음을 복습에 넣을 때만 그 묶음의 난도를 묻는다(8일). 13일 "1시간이 채워지지도 않았는데 자동 복습 피드백이 뜬다": 모으는 중에는 묻지 않는다.
  */
 export const registerAutoReview = (
-  logs: StudyLog[], logId: string, hours = DEFAULT_AUTO_REVIEW_HOURS, force = false,
+  logs: StudyLog[], logId: string, goal: number | AutoReviewGoal = DEFAULT_AUTO_REVIEW_HOURS, force = false,
   /** 묶음을 넣기 직전에 할 일(노트 합치기: 복습에 넣을 때 이전 쪽 노트에 합친다) */
   beforeRegister: (logs: StudyLog[], ids: string[]) => StudyLog[] = current => current
 ): StudyLog[] => {
@@ -154,8 +188,7 @@ export const registerAutoReview = (
   if (otherStage.length) next = register(next, otherStage.map(log => log.id));
   const group = [...waiting.filter(log => stageOf(log) === stageOf(incoming)), incoming];
   const askIds = new Set(group.map(log => log.id));
-  const minutes = group.reduce((sum, log) => sum + (Number(log.timeSpentMinutes) || 0), 0);
-  if (cut || minutes >= hours * 60 - 1e-9) {
+  if (cut || autoReviewFilled(group, goal)) {
     // 17일: 학습량 입력에서 이 묶음의 난도를 이미 골랐으면 다시 묻지 않는다
     if (incoming0.autoReviewChosenGrade) return register(next, group.map(log => log.id));
     return register(next, group.map(log => log.id)).map(log => (askIds.has(log.id) ? { ...log, autoReviewAsk: true } : log));
@@ -209,7 +242,7 @@ export const chooseAutoReviewGrade = (logs: StudyLog[], subjectId: string, group
  * 넣을 것이 없으면 그대로 돌려준다.
  */
 export const flushFilledAutoGroups = (
-  logs: StudyLog[], subjectId: string, hours: number,
+  logs: StudyLog[], subjectId: string, goal: number | AutoReviewGoal,
   beforeRegister: (logs: StudyLog[], ids: string[]) => StudyLog[] = current => current,
   exceptId?: string
 ): StudyLog[] => {
@@ -217,8 +250,7 @@ export const flushFilledAutoGroups = (
   const stages = [...new Set(waiting.map(stageOf))];
   return stages.reduce((current, stage) => {
     const group = waiting.filter(log => stageOf(log) === stage);
-    const minutes = group.reduce((sum, log) => sum + (Number(log.timeSpentMinutes) || 0), 0);
-    if (minutes < hours * 60 - 1e-9) return current;
+    if (!autoReviewFilled(group, goal)) return current;
     const ids = group.map(log => log.id);
     return registerAutoGroup(beforeRegister(current, ids), ids, Math.max(...group.map(endMs)));
   }, logs);

@@ -53,6 +53,10 @@ export interface Subject {
   autoReviewRegister?: boolean;
   /** 자동 복습 하나에 모을 공부 시간(시간, 4일). 없으면 1시간, 0이면 저장할 때마다 */
   autoReviewHours?: number;
+  /** 12월 20일 "모을 공부시간 페이지로도": 자동 복습 하나에 모을 양을 시간(기본)으로 셀지 페이지로 셀지 */
+  autoReviewBy?: 'hours' | 'pages';
+  /** 자동 복습 하나에 모을 페이지 수(autoReviewBy가 pages일 때). 없으면 10, 0이면 저장할 때마다 */
+  autoReviewPages?: number;
   /** 12일: 노트를 썼든 안 썼든 기본 복습을 늘 넣는다(학습량 입력 창의 "복습 포함"을 늘 골라 둔다). 과목을 만들 때 · 고칠 때 고른다 */
   alwaysBasicReview?: boolean;
   initialAverageTimePerPage?: number;

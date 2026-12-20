@@ -26,7 +26,7 @@ import { readEditIntake } from './utils/reviewEditIntake';
 import { mergeNoteIntoEarlier } from './utils/noteMerge';
 import { recordNoteMerges } from './utils/noteMergeLog';
 import { retagAfterReplace, retagEditedNotes, withSimilarCellTags } from './utils/similarCells';
-import { autoReviewHoursOf, chooseAutoReviewGrade, flushFilledAutoGroups, registerAutoReview } from './utils/autoReview';
+import { autoReviewGoalOf, chooseAutoReviewGrade, flushFilledAutoGroups, registerAutoReview } from './utils/autoReview';
 import { excludeLogFromReview } from './utils/reviewDelete';
 import { addLogToReview, removeLogFromReview } from './utils/studyRecord';
 import { planTimesChanged, withPlanTimes } from './utils/weekPlan';
@@ -251,6 +251,9 @@ const App: React.FC = () => {
             // 자동 복습 넣기(3일): 다시 열어도 켜진 채로 둔다(4일 점검: 불러올 때 빠져 꺼지던 것)
             ...(subject.autoReviewRegister ? { autoReviewRegister: true } : {}),
             ...(typeof subject.autoReviewHours === 'number' && Number.isFinite(subject.autoReviewHours) ? { autoReviewHours: subject.autoReviewHours } : {}),
+            // 12월 20일: 모을 양을 페이지로 정한 것도 불러올 때 남긴다
+            ...(subject.autoReviewBy === 'pages' ? { autoReviewBy: 'pages' as const } : {}),
+            ...(typeof subject.autoReviewPages === 'number' && Number.isFinite(subject.autoReviewPages) ? { autoReviewPages: subject.autoReviewPages } : {}),
             reviewSubjectIds: Array.isArray(subject.reviewSubjectIds)
               ? subject.reviewSubjectIds.filter(id => id !== subject.id)
               : [],
@@ -862,7 +865,7 @@ const App: React.FC = () => {
     setSubjects(prev => prev.map(subject => (ids.has(subject.id) ? withPlanTimes(prev, logs, subject) : subject)));
   }, [logs, subjects]);
 
-  const autoHoursKey = subjects.map(subject => (subject.autoReviewRegister ? `${subject.id}:${autoReviewHoursOf(subject)}` : '')).join('|');
+  const autoHoursKey = subjects.map(subject => (subject.autoReviewRegister ? `${subject.id}:${JSON.stringify(autoReviewGoalOf(subject))}` : '')).join('|');
   useEffect(() => {
     const queued = logs.filter(log => log.unitReviewPending && (log.autoReviewQueued || log.autoReviewCut)).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
     let next = logs;
@@ -873,11 +876,11 @@ const App: React.FC = () => {
       if (!subject) { next = next.map(item => (item.id === log.id ? { ...item, autoReviewQueued: undefined, autoReviewCut: undefined } : item)); return; }
       if (!log.autoReviewQueued) { next = registerAllPendingNow(next, log.subjectId, Date.parse(log.timestamp)); return; }
       const finished = subject ? getSubjectRemainingPageCount(subject) <= 0 : false;
-      next = registerAutoReview(next, log.id, autoReviewHoursOf(subject), finished, (current, ids) => mergePendingNotes(current, log.subjectId, ids));
+      next = registerAutoReview(next, log.id, autoReviewGoalOf(subject), finished, (current, ids) => mergePendingNotes(current, log.subjectId, ids));
     });
     // 10일 "이전처럼": 모을 시간을 줄이거나 모으는 기록을 고쳐 이미 찬 묶음도 다음 저장을 기다리지 않고 넣는다. 켜기 전에 저장한 대기 기록은 모으는 기록이 아니라 그대로다(9일)
     subjects.filter(subject => subject.autoReviewRegister).forEach(subject => {
-      next = flushFilledAutoGroups(next, subject.id, autoReviewHoursOf(subject), (current, ids) => mergePendingNotes(current, subject.id, ids));
+      next = flushFilledAutoGroups(next, subject.id, autoReviewGoalOf(subject), (current, ids) => mergePendingNotes(current, subject.id, ids));
     });
     if (next !== logs) setLogs(next);
   }, [logs, autoHoursKey]);

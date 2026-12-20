@@ -11145,7 +11145,7 @@ test('29일 버그: 효율 비교 버튼은 평균으로 간 뒤에도 이전 �
 
 test('30일: 학습 설정에서 아무것도 고치지 않고 저장하면 아무것도 바뀌지 않는다', () => {
   const source = fs.readFileSync(path.resolve(__dirname, '../components/Analytics.tsx'), 'utf8');
-  assert.ok(source.includes('if (original && !unchanged) {') && source.includes('const next: Subject = { ...original, name, followUpSubjects, targetDate, tagIds, isRequired, alwaysBasicReview, autoReviewRegister, autoReviewHours };'),
+  assert.ok(source.includes('if (original && !unchanged) {') && source.includes('const next: Subject = { ...original, name, followUpSubjects, targetDate, tagIds, isRequired, alwaysBasicReview, autoReviewRegister, autoReviewHours, autoReviewBy, autoReviewPages };'),
     'nothing is saved when nothing changed, and the saved subject is the stored one (not the screen copy with its computed values)');
   const { resolveSavedWeekdayPages } = loadSource('utils/weekPlan.ts');
   const stored = { 0: 0, 1: 4, 2: 4, 3: 4, 4: 4, 5: 4, 6: 0 };
@@ -12128,7 +12128,7 @@ test('8일 · 10일 · 13일: 자동 복습은 묶음을 넣을 때 난도를 �
   const earlier = registerAutoReview([pending('o', '2026-11-06T04:30:00.000Z', 90, 1, 1, { autoReviewQueued: undefined }), pending('n', '2026-11-06T05:00:00.000Z', 70, 2, 2)], 'n', 1);
   assert.deepEqual(earlier.map(log => [log.id, Boolean(log.unitReviewPending), Boolean(log.autoReviewRegistered)]), [['o', true, false], ['n', false, true]]);
   const app = fs.readFileSync(path.join(__dirname, '..', 'App.tsx'), 'utf8');
-  assert.ok(app.includes('flushFilledAutoGroups(next, subject.id, autoReviewHoursOf(subject)') && !app.includes('autoReviewWaiting: undefined } : log'), '10일: the collecting records are filled again, not cleared');
+  assert.ok(app.includes('flushFilledAutoGroups(next, subject.id, autoReviewGoalOf(subject)') && !app.includes('autoReviewWaiting: undefined } : log'), '10일: the collecting records are filled again, not cleared');
   const summary = fs.readFileSync(path.resolve(__dirname, '../components/TodaySummary.tsx'), 'utf8');
   assert.ok(summary.includes('<AutoReviewFeedbackDialog') && summary.includes('autoReviewAskOf(logs, detailData.subject.id)'));
 });
@@ -13473,4 +13473,53 @@ test('12월 20일: 노트를 고쳐도 비슷한 셀 태그가 생기고 · 없�
   assert.match(app, /setLogs\(prev => retagEditedNotes\(prev, edited, gone\)/);
   assert.match(app, /before\.get\(id\) !== memo\) queue\.edited\.add\(id\)/);
   assert.match(app, /window\.addEventListener\('pagehide', flushRetag\)/);
+});
+
+test('12월 20일: 자동 복습 하나에 모을 공부를 페이지로도 — 시간 기본은 그대로, 페이지면 진척 페이지 합이 차야 넣는다', () => {
+  const { registerAutoReview, flushFilledAutoGroups, autoReviewGoalOf, autoReviewPagesOf, autoReviewFilled, DEFAULT_AUTO_REVIEW_PAGES } = loadSource('utils/autoReview.ts');
+  const { reviewIntakeInfo } = loadSource('utils/reviewIntake.ts');
+  assert.equal(DEFAULT_AUTO_REVIEW_PAGES, 10);
+  assert.deepEqual(autoReviewGoalOf(undefined), { by: 'hours', hours: 1 }, '정하지 않은 과목은 예전처럼 1시간');
+  assert.deepEqual(autoReviewGoalOf({ autoReviewHours: 2 }), { by: 'hours', hours: 2 });
+  assert.deepEqual(autoReviewGoalOf({ autoReviewBy: 'pages', autoReviewHours: 2 }), { by: 'pages', pages: 10 });
+  assert.deepEqual(autoReviewGoalOf({ autoReviewBy: 'pages', autoReviewPages: 0 }), { by: 'pages', pages: 0 });
+  assert.equal(autoReviewPagesOf({ autoReviewPages: -3 }), 10);
+  const pending = (id, end, minutes, start, endPage, extra = {}) => ({ id, subjectId: 's', subjectStageId: 's', timestamp: end, timeSpentMinutes: minutes, pagesRead: endPage - start + 1,
+    startPage: start, endPage, pageCountIsExplicit: true, unitReviewPending: true, isCondensed: true, reviewEnabled: false, autoReviewQueued: true, ...extra });
+  const goal = { by: 'pages', pages: 10 };
+  // 오래 공부했어도(90분) 6페이지면 모은다 — 시간이었으면 넣었을 것
+  let logs = registerAutoReview([pending('a', '2026-11-03T01:00:00.000Z', 90, 1, 6)], 'a', goal);
+  assert.ok(logs[0].autoReviewWaiting && !logs[0].autoReviewRegistered);
+  assert.ok(registerAutoReview([pending('a', '2026-11-03T01:00:00.000Z', 90, 1, 6)], 'a', 1)[0].autoReviewRegistered, '시간 1시간이면 넣는다');
+  // 다음 공부(3시간 뒤, 합쳐지지 않음) 5페이지 → 11페이지가 되어 둘을 한 묶음으로
+  logs = registerAutoReview([...logs, pending('b', '2026-11-03T05:00:00.000Z', 10, 7, 11)], 'b', goal);
+  assert.deepEqual(logs.filter(log => log.autoReviewRegistered).map(log => log.id), ['a', 'b']);
+  assert.equal(new Set(logs.map(log => log.reviewRegisteredAt)).size, 1);
+  // 단원 사이를 건너뛴 기록은 진척 페이지(progressPages)로 센다
+  assert.equal(autoReviewFilled([pending('c', '2026-11-04T01:00:00.000Z', 5, 1, 20, { progressPages: 8 })], goal), false);
+  assert.equal(autoReviewFilled([pending('c', '2026-11-04T01:00:00.000Z', 5, 1, 20, { progressPages: 10 })], goal), true);
+  // 0페이지면 저장할 때마다, 바로 복습 넣기(cut)는 덜 차도
+  assert.ok(registerAutoReview([pending('d', '2026-11-04T01:00:00.000Z', 5, 1, 1)], 'd', { by: 'pages', pages: 0 })[0].autoReviewRegistered);
+  assert.ok(registerAutoReview([pending('e', '2026-11-04T01:00:00.000Z', 5, 1, 1, { autoReviewCut: true })], 'e', goal)[0].autoReviewRegistered);
+  // 설정에서 페이지를 줄이면 이미 찬 묶음을 바로 넣는다
+  const waiting = registerAutoReview([pending('f', '2026-11-05T01:00:00.000Z', 20, 1, 4)], 'f', goal);
+  assert.equal(flushFilledAutoGroups(waiting, 's', goal), waiting);
+  assert.ok(flushFilledAutoGroups(waiting, 's', { by: 'pages', pages: 4 })[0].autoReviewRegistered);
+  // 저장 화면 안내: 모은 페이지와 정한 페이지
+  const now = Date.parse('2026-11-17T12:00:00.000Z');
+  const subject = { id: 's', name: '국어', startPage: 1, totalPages: 40, completedPages: 10, pageLabel: 'P', autoReviewRegister: true, autoReviewBy: 'pages', autoReviewPages: 10 };
+  const draft = { id: '__intake_draft__', subjectId: 's', subjectStageId: 's', startPage: 5, endPage: 8, pagesRead: 4, pageCountIsExplicit: true, timeSpentMinutes: 120, timestamp: new Date(now).toISOString(), unitReviewPending: true };
+  const earlier = { ...pending('w', new Date(now - 3600e3).toISOString(), 30, 1, 4), autoReviewQueued: undefined, autoReviewWaiting: true };
+  const info = reviewIntakeInfo(subject, [earlier], draft, false, now);
+  assert.ok(info.kind === 'auto' && !info.willRegister && info.pages === 8 && info.goal.by === 'pages' && info.goal.pages === 10);
+  assert.ok(reviewIntakeInfo({ ...subject, autoReviewPages: 8 }, [earlier], draft, false, now).willRegister);
+  const section = fs.readFileSync(path.resolve(__dirname, '../components/ReviewIntakeSection.tsx'), 'utf8');
+  assert.ok(section.includes("info.goal.by === 'pages'") && section.includes('가 차면`} 복습에 들어가요.'));
+  // 설정 · 불러오기 · 앱이 정한 양을 쓴다
+  const app = fs.readFileSync(path.resolve(__dirname, '../App.tsx'), 'utf8');
+  assert.ok(app.includes("...(subject.autoReviewBy === 'pages' ? { autoReviewBy: 'pages' as const } : {}),") && app.includes('registerAutoReview(next, log.id, autoReviewGoalOf(subject)'));
+  const planner = fs.readFileSync(path.resolve(__dirname, '../components/SubjectPlanner.tsx'), 'utf8');
+  assert.ok(planner.includes("...(autoReviewRegister && autoReviewBy === 'pages' ? { autoReviewBy: 'pages' as const, autoReviewPages } : {}),"));
+  const analytics = fs.readFileSync(path.resolve(__dirname, '../components/Analytics.tsx'), 'utf8');
+  assert.ok(analytics.includes("&& (updatedSubject.autoReviewBy ?? 'hours') === (original.autoReviewBy ?? 'hours')") && analytics.includes('onByChange={by => setEditForm('));
 });

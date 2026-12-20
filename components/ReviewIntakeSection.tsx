@@ -9,6 +9,9 @@ import { formatReviewInterval } from './ReviewPracticeScreen';
  *  - 자동 복습을 끈 과목: 켜면 기다리는 기록(이번 공부 포함)이 고른 난도로 복습에 들어간다. 이번 공부로 단원을 끝냈으면 처음부터 켜 둔다.
  *  - 자동 복습을 켠 과목: 이번 저장으로 모은 시간이 차면 그 묶음의 난도를 고른다. 아직이면 모은 시간만 보인다.
  */
+/** 페이지 수: 소수는 한 자리까지 */
+const formatPageCount = (pages: number) => String(Math.round(pages * 10) / 10);
+
 export const ReviewIntakeSection: React.FC<{
   info: ReviewIntakeInfo;
   pageLabel: string;
@@ -45,7 +48,11 @@ export const ReviewIntakeSection: React.FC<{
       <section aria-label="자동 복습" data-testid="review-intake" data-intake-kind="auto" className="mb-4 w-full rounded-2xl border border-indigo-100 bg-white p-4">
         <h4 className="text-base font-black text-indigo-800">자동 복습{info.willRegister ? ' · 난도 피드백' : ''}</h4>
         <p data-testid="review-intake-note" className="mt-1 text-[13px] font-bold text-slate-600">
-          {info.willRegister
+          {info.goal.by === 'pages'
+            ? (info.willRegister
+              ? `이번 저장으로 모은 공부 ${formatPageCount(info.pages)}${pageLabel}(${Math.round(info.minutes)}분)이 한 묶음으로 복습에 들어가요. 난도를 골라 주세요.`
+              : `모은 공부 ${formatPageCount(info.pages)}${pageLabel}(이번 포함) · ${info.goal.pages <= 0 ? '저장할 때마다' : `${formatPageCount(info.goal.pages)}${pageLabel}가 차면`} 복습에 들어가요.`)
+            : info.willRegister
             ? `이번 저장으로 모은 공부 ${Math.round(info.minutes)}분이 한 묶음으로 복습에 들어가요. 난도를 골라 주세요.`
             : `모은 공부 ${Math.round(info.minutes)}분(이번 포함) · ${info.hours <= 0 ? '저장할 때마다' : `${info.hours}시간이 차면`} 복습에 들어가요.`}
         </p>

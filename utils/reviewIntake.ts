@@ -1,5 +1,6 @@
 import type { StudyLog, Subject } from '../types';
-import { autoReviewGradeOf, autoReviewHoursOf } from './autoReview';
+import { autoReviewCollected, autoReviewFilled, autoReviewGoalOf, autoReviewGradeOf, autoReviewHoursOf } from './autoReview';
+import type { AutoReviewGoal } from './autoReview';
 import { chapterFeedbackOf, pendingChapterGroups } from './chapterReview';
 import { fsrsIntervalMs, fsrsReview } from './fsrs';
 import { pastSessions, previousUnitSpeed, speedPerHour, SUBJECT_GRADE_RATING, SUBJECT_GRADES, summarizeSpeedFeedback } from './subjectFeedback';
@@ -28,7 +29,9 @@ export interface ReviewIntakeFeedback {
 
 export type ReviewIntakeInfo =
   | { kind: 'manual'; feedback: ReviewIntakeFeedback; finishedChapters: string[] }
-  | { kind: 'auto'; willRegister: boolean; minutes: number; hours: number; feedback: ReviewIntakeFeedback | null };
+  | { kind: 'auto'; willRegister: boolean; minutes: number; hours: number; feedback: ReviewIntakeFeedback | null;
+      /** 12월 20일: 모을 양(시간 · 페이지)과 모은 페이지 */
+      goal: AutoReviewGoal; pages: number };
 
 const stageOf = (log: StudyLog) => log.subjectStageId || log.subjectId;
 const sum = (logs: readonly StudyLog[], pick: (log: StudyLog) => number) => logs.reduce((total, log) => total + (Number.isFinite(pick(log)) ? pick(log) : 0), 0);
@@ -44,12 +47,14 @@ export const reviewIntakeInfo = (subject: Subject, logs: readonly StudyLog[], dr
     const members = [...waiting, draft];
     const minutes = sum(members, log => log.timeSpentMinutes);
     const hours = autoReviewHoursOf(subject);
-    const willRegister = finished || minutes >= hours * 60 - 1e-9;
-    if (!willRegister) return { kind: 'auto', willRegister, minutes, hours, feedback: null };
+    const goal = autoReviewGoalOf(subject);
+    const { pages } = autoReviewCollected(members);
+    const willRegister = finished || autoReviewFilled(members, goal);
+    if (!willRegister) return { kind: 'auto', willRegister, minutes, hours, goal, pages, feedback: null };
     const ids = new Set(members.map(log => log.id));
     const atMs = Date.parse(draft.timestamp) || nowMs;
     return {
-      kind: 'auto', willRegister, minutes, hours,
+      kind: 'auto', willRegister, minutes, hours, goal, pages,
       feedback: {
         speed: speedPerHour(sum(members, log => log.pagesRead), minutes),
         previousSpeed: previousUnitSpeed(all, subject.id, members),
