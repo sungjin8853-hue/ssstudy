@@ -29,6 +29,8 @@ import { planPairReview } from '../utils/pairReview';
 import { formatResponseSeconds, recommendReviewGrade } from '../utils/gradeRecommendation';
 import { basicReviewFeedbackOf, formatSpeed, gradeSubjectCard, mostCommonFirstGrade, pastSessions, previewSubjectIntervals, recommendSubjectGrade, speedPerHour, SUBJECT_GRADE_LABELS, SUBJECT_GRADES, summarizeSpeedFeedback } from '../utils/subjectFeedback';
 import type { FeedbackKind, SubjectGrade } from '../utils/subjectFeedback';
+import { similarCellTagsFor } from '../utils/similarCells';
+import { WithSimilarCells } from './SimilarCells';
 import { ReviewQuestionContent } from './ReviewQuestionContent';
 import { copyText } from '../utils/copyText';
 import { getReviewMemoOutlineText } from '../utils/reviewMemo';
@@ -1826,6 +1828,15 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
     return parts.length > 0 ? splitNoteSheet(parts, reviewMemo || '').added : (reviewMemo || '');
   }, [reviewMemo]);
   const sessionFlashQuestions = useMemo(() => buildReviewQuestions(sessionFlashMemo).questions, [sessionFlashMemo]);
+  // 12월 20일 비슷한 셀: 암기 카드에도 앞선 노트(노트지에서 고친 것 포함)와 이 노트 안의 비슷한 셀을 작게 보인다. 저장하지 않은 노트라 그때 찾는다
+  const sessionFlashSimilar = useMemo(() => {
+    if (step !== 'flash' || !subjectId || !sessionFlashMemo.trim()) return null;
+    const parts = sheetPartsRef.current;
+    const edited = new Map((parts.length > 0 ? splitNoteSheet(parts, reviewMemo || '').updates : []).map(update => [update.logId, update.memo]));
+    const pool = logs.map(log => (edited.has(log.id) ? { ...log, reviewMemo: edited.get(log.id) } : log));
+    const draft = { id: '__flash__', subjectId, timestamp: new Date().toISOString(), reviewMemo: sessionFlashMemo };
+    return { owner: { ...draft, similarCells: similarCellTagsFor(draft, pool) }, logs: pool };
+  }, [step, subjectId, sessionFlashMemo, reviewMemo, logs]);
   const sessionCriterion = useMemo(() => createSessionMemoRecord(sessionMemo ?? '').classificationCriterion, [sessionMemo]);
 
   // `[집합]()` 창에서 값을 고치면: 지금 쓰는 노트지와, 이 과목의 다른 기록 노트에 같은 고침을 적용한다.
@@ -2205,9 +2216,13 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
 
     const question = currentGateQuestion.presentation
       ?? currentGateMemoItem.parsed.questions.find(item => item.key === currentGateQuestion.questionKey);
-    return question ? <ReviewQuestionContent question={question} criterion={currentGateMemoItem.criterion}
-      revealed={isGateAnswerRevealed} memo={currentGateMemoItem.memo}
-      setMemos={logs.filter(log => log.subjectId === currentGateMemoItem.log.subjectId && (log.reviewMemo ?? '').trim()).map(log => log.reviewMemo ?? '')} /> : null;
+    const owner = currentGateMemoItem.memo === (currentGateMemoItem.log.reviewMemo ?? '')
+      ? currentGateMemoItem.log : { ...currentGateMemoItem.log, reviewMemo: currentGateMemoItem.memo };
+    return question ? <WithSimilarCells owner={owner} question={question} logs={logs} revealed={isGateAnswerRevealed}>
+      <ReviewQuestionContent question={question} criterion={currentGateMemoItem.criterion}
+        revealed={isGateAnswerRevealed} memo={currentGateMemoItem.memo}
+        setMemos={logs.filter(log => log.subjectId === currentGateMemoItem.log.subjectId && (log.reviewMemo ?? '').trim()).map(log => log.reviewMemo ?? '')} />
+    </WithSimilarCells> : null;
   };
 
   const handleCondenseActiveReviewLog = (logId: string) => {
@@ -3552,6 +3567,7 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
                 criterion={sessionCriterion}
                 memo={sessionFlashMemo}
                 setMemos={noteSetMemos}
+                similar={sessionFlashSimilar}
                 onDone={() => setStep('pages')}
                 onEditNote={() => { setIsTimerRunning(false); setStep(continueMode ? 'timer' : 'organize'); }}
               />

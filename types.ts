@@ -193,6 +193,11 @@ export interface StudyLog {
   reviewTimeSpentMinutes?: number;
   reviewCompletedPages?: number;
   reviewParentSubjectId?: string;
+  /**
+   * 12월 20일 비슷한 셀 태그: 저장할 때(합치기와 같이) 위치는 똑같은데 맨 앞 칸 글만 비슷한 줄 짝.
+   * 이 기록의 칸(cell)과 다른 기록(otherLogId, 같은 기록이면 자기 id)의 칸(otherCell). 문제를 낼 때 양쪽에서 작게 보인다
+   */
+  similarCells?: Array<{ cell: string; otherLogId: string; otherCell: string }>;
   reviewPageRangeBased?: boolean;
   isRepeatReview?: boolean;
   reviewRepeatStartPage?: number;

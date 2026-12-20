@@ -639,3 +639,86 @@ export const mergeNoteIntoEarlier = (newMemo: string, earlier: MergeSource[]): M
     return after === source.memo ? [] : [{ logId: source.id, before: source.memo, after, steps: steps.get(source.id) ?? [] }];
   });
 };
+
+/**
+ * 12월 20일 "기존 합치기를 변형하여 비슷한 것은 해당 위치에 태그" · "위치는 정확히 같을 때 텍스트만 유사할 때 태그":
+ * 합치기는 맨 앞 칸 이름이 같아야 한다. 위치(토글 경로 · 맨 앞 칸의 위치 = 붙인 `[ ]` · 분류기준 칸 이름)는 똑같은데
+ * 맨 앞 칸 글만 비슷하고(같지 않고) 다른 줄 짝을 찾아 태그로 남긴다. 노트 글은 바꾸지 않는다.
+ */
+export interface SimilarCellTag {
+  /** 이 기록 줄의 맨 앞 칸 글 */
+  cell: string;
+  /** 비슷한 칸이 있는 기록(같은 기록이면 자기 id) */
+  otherLogId: string;
+  otherCell: string;
+}
+
+const editDistance = (a: string, b: string) => {
+  const row = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i += 1) {
+    let previous = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const kept = row[j];
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1));
+      previous = kept;
+    }
+  }
+  return row[b.length];
+};
+
+/**
+ * 글이 비슷한가(같으면 아니다 — 같은 것은 합치기가 맡는다). 공백을 빼고 영문은 대소문자를 같게 본다.
+ * 두 글자 이상이고, 고칠 글자 수가 긴 쪽의 3분의 1 이하(최소 1)이거나, 한쪽이 다른 쪽에 들어 있고 길이가 60% 이상 비슷하면.
+ * 예: 세포막 · 세포벽, DNA · RNA, 미토콘드리아 · 미토콘드리야, 광합성 · 광합성작용
+ */
+export const isSimilarCellText = (left: string, right: string): boolean => {
+  const a = norm(left).toLowerCase();
+  const b = norm(right).toLowerCase();
+  if (!a || !b || a === b) return false;
+  const shorter = Math.min(a.length, b.length);
+  const longer = Math.max(a.length, b.length);
+  if (shorter < 2) return false;
+  if (editDistance(a, b) <= Math.max(1, Math.floor(longer / 3))) return true;
+  return (a.includes(b) || b.includes(a)) && shorter / longer >= 0.6;
+};
+
+/** 줄의 맨 앞 칸 이름(비교용)과 글 */
+export const statementHead = (text: string): { name: string; cell: string } => {
+  const chain = parseNoteChain(text);
+  return { name: nameOf(chain.fields[0]), cell: stripCriterion(chain.fields[0]).trim() };
+};
+
+/** 줄의 모든 칸 이름(비교용) */
+export const statementCells = (text: string): string[] => parseNoteChain(text).fields.map(nameOf);
+
+/** 새 노트(selfId)의 줄과 이전 노트 · 같은 노트의 다른 줄 사이의 비슷한 셀 태그 */
+export const findSimilarCellTags = (newMemo: string, earlier: readonly MergeSource[], selfId: string, limit = 40): SimilarCellTag[] => {
+  const incoming = scanNoteStatements(newMemo).map(statement => ({ statement, chain: parseNoteChain(statement.text) }))
+    .filter(item => item.chain.fields.length >= 2);
+  const tags: SimilarCellTag[] = [];
+  const seen = new Set<string>();
+  const positionOf = (statement: NoteStatement, chain: Chain) => ownPositionOf(chain, 0, statement.path.at(-1)) ?? columnLabelsOf(chain, statement.labels)(0);
+  const consider = (s: { statement: NoteStatement; chain: Chain }, e: { statement: NoteStatement; chain: Chain }, otherLogId: string) => {
+    if (tags.length >= limit) return;
+    if (s.statement.path.join('\u0001') !== e.statement.path.join('\u0001')) return;
+    const sName = nameOf(s.chain.fields[0]);
+    const eName = nameOf(e.chain.fields[0]);
+    if (!sName || !eName || sName === eName) return;
+    if (!samePosition(positionOf(s.statement, s.chain), positionOf(e.statement, e.chain))) return;
+    if (!isSimilarCellText(sName, eName)) return;
+    const key = `${sName}\u0000${otherLogId}\u0000${eName}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    tags.push({ cell: stripCriterion(s.chain.fields[0]).trim(), otherLogId, otherCell: stripCriterion(e.chain.fields[0]).trim() });
+  };
+  const sources = earlier.filter(source => source.id !== selfId).map(source => ({ id: source.id,
+    statements: scanNoteStatements(source.memo).map(statement => ({ statement, chain: parseNoteChain(statement.text) }))
+      .filter(item => item.chain.fields.length >= 2) }));
+  incoming.forEach((s, index) => {
+    sources.forEach(source => source.statements.forEach(e => consider(s, e, source.id)));
+    // 같은 노트 안의 다른 줄도(서로 떨어져 있을 수 있다)
+    incoming.slice(index + 1).forEach(e => consider(s, e, selfId));
+  });
+  return tags;
+};

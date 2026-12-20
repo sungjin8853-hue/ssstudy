@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import type { NoteQuestion } from '../utils/reviewQuestions';
 import { ReviewQuestionContent } from './ReviewQuestionContent';
+import { WithSimilarCells } from './SimilarCells';
+import type { StudyLog } from '../types';
 
 /**
  * 12월 18일 "학습을 완료 버튼을 누르면 … 노트 문제가 바로 암기 플래시 카드가 나오면 좋겠어(fsrs아님)
@@ -14,11 +16,13 @@ export const MemoryFlashcards: React.FC<{
   memo: string;
   /** 같은 과목의 노트 글들(`[ ]` 집합 추천에 쓴다) */
   setMemos?: readonly string[];
+  /** 비슷한 셀(12월 20일): 이 노트(저장 전)와 같은 과목 기록들 */
+  similar?: { owner: React.ComponentProps<typeof WithSimilarCells>['owner']; logs: readonly StudyLog[] } | null;
   /** 카드를 다 보고 학습을 끝낸다 */
   onDone: () => void;
   /** 노트를 고치러 정리 화면으로 돌아간다(측정 시간은 그대로) */
   onEditNote?: () => void;
-}> = ({ questions, criterion, memo, setMemos, onDone, onEditNote }) => {
+}> = ({ questions, criterion, memo, setMemos, similar, onDone, onEditNote }) => {
   const [at, setAt] = useState(0);
   const [revealed, setRevealed] = useState(false);
   const [seen, setSeen] = useState<Record<number, true>>({});
@@ -49,7 +53,9 @@ export const MemoryFlashcards: React.FC<{
 
       <div className="rounded-2xl border-2 border-indigo-200 bg-white p-4 shadow-sm">
         <p className="mb-2 text-sm font-bold text-slate-500">{revealed ? '정답' : '머릿속으로 먼저 떠올려 보세요'}</p>
-        <ReviewQuestionContent question={question} criterion={criterion} revealed={revealed} memo={memo} setMemos={setMemos} />
+        <WithSimilarCells owner={similar?.owner} question={question} logs={similar?.logs ?? []} revealed={revealed}>
+          <ReviewQuestionContent question={question} criterion={criterion} revealed={revealed} memo={memo} setMemos={setMemos} />
+        </WithSimilarCells>
       </div>
 
       <div className="flex flex-col gap-3">

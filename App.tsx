@@ -25,6 +25,7 @@ import { applyReviewGateOutcomes, applyReviewRemoval, clearReviewGateRetries, co
 import { readEditIntake } from './utils/reviewEditIntake';
 import { mergeNoteIntoEarlier } from './utils/noteMerge';
 import { recordNoteMerges } from './utils/noteMergeLog';
+import { withSimilarCellTags } from './utils/similarCells';
 import { autoReviewHoursOf, chooseAutoReviewGrade, flushFilledAutoGroups, registerAutoReview } from './utils/autoReview';
 import { excludeLogFromReview } from './utils/reviewDelete';
 import { addLogToReview, removeLogFromReview } from './utils/studyRecord';
@@ -535,7 +536,9 @@ const App: React.FC = () => {
       // 14일: 완료로 끝낸 기록이 이어 받은 "이어서 풀기" 기록들은 이제 효율에 든다(합산 시간 ÷ 합산 장수)
       const closing = new Set(newLog.continuedFromIds ?? []);
       const base = closing.size ? prev.map(item => (closing.has(item.id) ? { ...item, continueLater: undefined } : item)) : prev;
-      const result = applyUnitReviewRegistration(subject, base, newLog);
+      const registered = applyUnitReviewRegistration(subject, base, newLog);
+      // 12월 20일 비슷한 셀 태그: 합치기와 같은 앞선 노트(이어 쓴 노트 고침이 들어간 지금 기록들)와 견주어 새 기록에 남긴다
+      const result = { ...registered, incoming: withSimilarCellTags(registered.incoming, registered.logs) };
       // 자동 복습 넣기를 켠 과목은 아래 효과가 모으다가(정한 공부 시간이 차면) 노트 합치기와 함께 복습에 넣는다(3일, 4일).
       // "바로 복습 넣기"로 저장한 기록은 곧바로 넣는다. 복습을 기다리지 않는 기록에는 그 표시를 남기지 않는다
       const waits = result.incoming.unitReviewPending;
@@ -773,6 +776,9 @@ const App: React.FC = () => {
         .sort((a, b) => a.timestamp.localeCompare(b.timestamp))
         .map(log => ({ id: log.id, memo: log.reviewMemo ?? '' }));
       const updates = withLogShorthand(pending, () => mergeNoteIntoEarlier(memo, earlier));
+      // 비슷한 셀 태그는 넣을 때 앞선 노트를 다시 보고 고친다(저장한 뒤 앞 노트가 바뀌었을 수 있다)
+      const retagged = withSimilarCellTags(merged.find(log => log.id === pending.id) ?? pending, merged);
+      merged = merged.map(log => (log.id === pending.id ? retagged : log));
       if (!updates.length) return;
       try { recordNoteMerges(pending.id, updates); } catch { /* 되돌리기 기록 실패는 합치기를 막지 않는다 */ }
       const after = new Map(updates.map(update => [update.logId, update.after]));

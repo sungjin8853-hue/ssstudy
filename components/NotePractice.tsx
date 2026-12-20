@@ -8,6 +8,7 @@ import type { ReviewGrade } from '../utils/reviewPractice';
 import {
   appendNotePracticeRecord, buildNotePracticeCatalog, logsInPageRange, logsInUnitRange, makeNotePracticeRecord, noteUnitLabel, numberedNotes, pageBoundsOf
 } from '../utils/notePractice';
+import { WithSimilarCells } from './SimilarCells';
 import { ReviewQuestionContent } from './ReviewQuestionContent';
 
 /**
@@ -38,9 +39,11 @@ const PracticeRun: React.FC<{
   criterion: string | null;
   /** 같은 과목의 모든 노트 글(다른 쪽에서 정의한 능력 집합을 문제에 보여 주려고) */
   setMemos: readonly string[];
+  /** 같은 과목의 모든 노트 기록(비슷한 셀 태그를 양쪽에서 찾는다) */
+  allLogs?: readonly StudyLog[];
   onBack: () => void;
   onClose: () => void;
-}> = ({ subjectId, subjectName, logs, scope, criterion, setMemos, onBack, onClose }) => {
+}> = ({ subjectId, subjectName, logs, scope, criterion, setMemos, allLogs, onBack, onClose }) => {
   const { catalog, entries } = useMemo(() => buildNotePracticeCatalog(logs), [logs]);
   const entryById = useMemo(() => new Map(entries.map(entry => [entry.id, entry])), [entries]);
   // 범위를 직접 골랐으므로 처음에는 모든 단계를 열어 두고, 난도는 위의 선택으로 직접 바꾼다.
@@ -109,7 +112,9 @@ const PracticeRun: React.FC<{
               <span className="text-sm font-medium text-slate-700">정리노트 문제</span>
             </div>
             <div className="flex flex-1 items-center justify-center whitespace-pre-wrap text-center">
-              <ReviewQuestionContent question={current.question} criterion={criterion} revealed={revealed} memo={current.log.reviewMemo ?? ''} setMemos={setMemos} />
+              <WithSimilarCells owner={current.log} question={current.question} logs={allLogs ?? logs} revealed={revealed}>
+                <ReviewQuestionContent question={current.question} criterion={criterion} revealed={revealed} memo={current.log.reviewMemo ?? ''} setMemos={setMemos} />
+              </WithSimilarCells>
             </div>
             <div data-testid="note-practice-cards" className="flex shrink-0 items-center justify-between gap-2">
               <button type="button" data-testid="note-practice-prev" onClick={() => move(-1)} disabled={practice.queue.length < 2}
@@ -232,7 +237,7 @@ export const NotePracticeDialog: React.FC<{
   const questionCount = useMemo(() => buildNotePracticeCatalog(selection.logs).catalog.length, [selection.logs]);
 
   if (session) {
-    return <PracticeRun subjectId={subjectId} subjectName={subjectName} logs={session.logs} scope={session.scope} criterion={criterion} setMemos={allMemos}
+    return <PracticeRun subjectId={subjectId} subjectName={subjectName} logs={session.logs} scope={session.scope} criterion={criterion} setMemos={allMemos} allLogs={allLogs}
       onBack={() => setSession(null)} onClose={onClose} />;
   }
   const select = 'h-12 min-w-0 flex-1 rounded-xl border-2 border-slate-300 bg-white px-3 text-[15px] font-bold text-slate-900 outline-none focus:border-indigo-600';

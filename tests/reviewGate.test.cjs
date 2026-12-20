@@ -13319,3 +13319,76 @@ test('12월 19일 점검: 세션 노트 ** — 강조로 쓴 ** 보다 기준처
   const demo = fs.readFileSync(path.resolve(__dirname, '../components/ReviewPracticeDemo.tsx'), 'utf8');
   assert.match(demo, /useState\('\*\*\[대상:설명:예시\]\*\*'\)/);
 });
+
+test('12월 20일: 비슷한 셀 태그 — 위치가 똑같고 맨 앞 칸 글만 비슷할 때만', () => {
+  const { isSimilarCellText, findSimilarCellTags } = loadSource('utils/noteMerge.ts');
+  assert.equal(isSimilarCellText('세포막', '세포벽'), true);
+  assert.equal(isSimilarCellText('DNA', 'RNA'), true);
+  assert.equal(isSimilarCellText('광합성', '광합성작용'), true);
+  assert.equal(isSimilarCellText('세포막', '세포막'), false, '같은 글은 합치기가 맡는다');
+  assert.equal(isSimilarCellText('사과', '바나나'), false);
+  assert.equal(isSimilarCellText('A', 'B'), false, '한 글자는 태그하지 않는다');
+  const T = (title, body) => `:::toggle ${title}\n${body}\n:::end`;
+  const earlier = [{ id: 'e1', memo: '[개념:정의]\n세포막 : 세포를 둘러싼 막\n핵 : 유전 물질' }];
+  assert.deepEqual(findSimilarCellTags('[개념:정의]\n세포벽 : 식물 세포 바깥 벽', earlier, 'n1'),
+    [{ cell: '세포벽', otherLogId: 'e1', otherCell: '세포막' }]);
+  // 분류기준(위치)이 다르면, 토글이 다르면, 줄 앞 [ ] 가 다르면 태그하지 않는다
+  assert.deepEqual(findSimilarCellTags('[대상:부품]\n세포벽 : 식물', earlier, 'n1'), []);
+  assert.deepEqual(findSimilarCellTags(T('식물', '세포벽 : 식물'), [{ id: 'e1', memo: T('동물', '세포막 : 막') }], 'n1'), []);
+  assert.equal(findSimilarCellTags(T('식물', '세포벽 : 식물'), [{ id: 'e1', memo: T('식물', '세포막 : 막') }], 'n1').length, 1);
+  assert.deepEqual(findSimilarCellTags('[기관]세포벽 : 식물', [{ id: 'e1', memo: '[부품]세포막 : 막' }], 'n1'), []);
+  assert.equal(findSimilarCellTags('[기관]세포벽 : 식물', [{ id: 'e1', memo: '[기관]세포막 : 막' }], 'n1').length, 1);
+  // 맨 앞 칸이 같으면(합치기) · 뒤 칸만 비슷하면 태그하지 않는다
+  assert.deepEqual(findSimilarCellTags('세포막 : 두 번째', [{ id: 'e1', memo: '세포막 : 막' }], 'n1'), []);
+  assert.deepEqual(findSimilarCellTags('사과 : 빨강', [{ id: 'e1', memo: '바나나 : 빨강색' }], 'n1'), []);
+  // 같은 노트 안의 줄끼리도
+  assert.deepEqual(findSimilarCellTags('세포벽 : 벽\n핵 : 유전\n세포막 : 막', [], 'n1'), [{ cell: '세포벽', otherLogId: 'n1', otherCell: '세포막' }]);
+});
+
+test('12월 20일: 비슷한 셀 — 저장할 때 새 기록에 남기고, 문제에서는 양쪽에 작게(정답이 든 줄은 확인 뒤) · 줄이 없어지면 안 보인다', () => {
+  const { withSimilarCellTags, similarCellsForQuestion } = loadSource('utils/similarCells.ts');
+  const { buildReviewQuestions } = loadSource('utils/reviewQuestions.ts');
+  const old = { id: 'a', subjectId: 's', timestamp: '2026-12-01T00:00:00.000Z', reviewMemo: '세포막 : 세포를 둘러싼 막', startPage: 3, endPage: 5 };
+  const other = { id: 'x', subjectId: 't', timestamp: '2026-12-01T00:00:00.000Z', reviewMemo: '세포핵 : 다른 과목' };
+  const fresh = withSimilarCellTags({ id: 'b', subjectId: 's', timestamp: '2026-12-02T00:00:00.000Z', reviewMemo: '세포벽 : 식물 세포 바깥 벽', startPage: 6, endPage: 8 }, [old, other]);
+  assert.deepEqual(fresh.similarCells, [{ cell: '세포벽', otherLogId: 'a', otherCell: '세포막' }], '다른 과목 노트와는 견주지 않는다');
+  const logs = [old, other, fresh];
+  const pick = (memo, answer) => buildReviewQuestions(memo).questions.find(question => question.answer === answer);
+  // 새 기록의 문제: 앞 노트의 비슷한 줄이 쪽 번호와 함께
+  const forward = similarCellsForQuestion(fresh, pick(fresh.reviewMemo, '식물 세포 바깥 벽'), logs);
+  assert.deepEqual(forward.map(item => [item.text, item.pages, item.hidden]), [['세포막 : 세포를 둘러싼 막', 'p.3–5', false]]);
+  // 앞 기록의 문제에서도 거꾸로 보인다
+  const backward = similarCellsForQuestion(old, pick(old.reviewMemo, '세포를 둘러싼 막'), logs);
+  assert.deepEqual(backward.map(item => [item.text, item.pages]), [['세포벽 : 식물 세포 바깥 벽', 'p.6–8']]);
+  // 비슷한 그 칸을 묻는 문제(거꾸로)에서는 짐작하지 않게 정답 확인 뒤에 보인다
+  assert.equal(similarCellsForQuestion(fresh, pick(fresh.reviewMemo, '세포벽'), logs)[0].hidden, true);
+  assert.equal(forward[0].hidden, false);
+  // 정답이 든 줄은 정답을 확인하기 전에는 가린다
+  const same = withSimilarCellTags({ id: 'c', subjectId: 's', timestamp: '2026-12-03T00:00:00.000Z', reviewMemo: '세포막질 : 세포를 둘러싼 막' }, [old]);
+  assert.equal(similarCellsForQuestion(same, pick(same.reviewMemo, '세포를 둘러싼 막'), [old, same])[0].hidden, true);
+  // 여러 줄 노트에서는 문제가 나온 줄에 걸린 것만(다른 줄 문제에는 안 보인다)
+  const multi = { ...old, reviewMemo: '핵 : 유전 물질\n세포막 : 세포를 둘러싼 막\n소포체 : 운반' };
+  assert.equal(similarCellsForQuestion(multi, pick(multi.reviewMemo, '세포를 둘러싼 막'), [multi, fresh]).length, 1);
+  assert.deepEqual(similarCellsForQuestion(multi, pick(multi.reviewMemo, '유전 물질'), [multi, fresh]), []);
+  assert.deepEqual(similarCellsForQuestion(multi, pick(multi.reviewMemo, '운반'), [multi, fresh]), []);
+  const T = (title, body) => `:::toggle ${title}\n${body}\n:::end`;
+  const toggled = withSimilarCellTags({ id: 'd', subjectId: 's', timestamp: '2026-12-04T00:00:00.000Z', reviewMemo: T('식물', '세포벽 : 벽\n엽록체 : 광합성') },
+    [{ ...old, reviewMemo: T('식물', '세포막 : 막\n핵 : 유전') }]);
+  const togglePool = [{ ...old, reviewMemo: T('식물', '세포막 : 막\n핵 : 유전') }, toggled];
+  assert.deepEqual(similarCellsForQuestion(toggled, pick(toggled.reviewMemo, '벽'), togglePool).map(item => item.text), ['세포막 : 막']);
+  assert.deepEqual(similarCellsForQuestion(toggled, pick(toggled.reviewMemo, '광합성'), togglePool), []);
+  // 앞 노트에서 그 줄을 지우면 보이지 않는다
+  const edited = { ...old, reviewMemo: '핵 : 유전 물질' };
+  assert.deepEqual(similarCellsForQuestion(fresh, pick(fresh.reviewMemo, '식물 세포 바깥 벽'), [edited, fresh]), []);
+  // 태그가 없던 기록에서 짝이 없어지면 태그도 지운다
+  assert.equal(withSimilarCellTags({ ...fresh, reviewMemo: '엔진 : 동력' }, [old]).similarCells, undefined);
+  // 저장 두 곳(저장 · 복습에 넣기)과 문제 화면 세 곳에 붙어 있다
+  const app = fs.readFileSync(path.resolve(__dirname, '../App.tsx'), 'utf8');
+  assert.match(app, /incoming: withSimilarCellTags\(registered\.incoming, registered\.logs\)/);
+  assert.match(app, /const retagged = withSimilarCellTags\(/);
+  const logger = fs.readFileSync(path.resolve(__dirname, '../components/SessionLogger.tsx'), 'utf8');
+  assert.match(logger, /<WithSimilarCells owner=\{owner\} question=\{question\} logs=\{logs\}/);
+  assert.match(logger, /similar=\{sessionFlashSimilar\}/);
+  const practice = fs.readFileSync(path.resolve(__dirname, '../components/NotePractice.tsx'), 'utf8');
+  assert.match(practice, /<WithSimilarCells owner=\{current\.log\}/);
+});
