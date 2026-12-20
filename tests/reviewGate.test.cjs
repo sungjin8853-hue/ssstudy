@@ -13526,18 +13526,11 @@ test('12월 20일: 자동 복습 하나에 모을 공부를 페이지로도 — 
   assert.ok(analytics.includes("&& (updatedSubject.autoReviewBy ?? 'hours') === (original.autoReviewBy ?? 'hours')") && analytics.includes('onByChange={by => setEditForm('));
 });
 
-test('12월 20일: 학습량 입력의 "저장 완료" 옆 "복습 넣기" — 저장 완료가 복습에 넣지 않을 때만, 자동 복습은 덜 찬 묶음도 넣고 난도는 넣은 뒤 묻는다', () => {
+test('12월 20일: 학습량 입력의 "저장 완료" 옆 "복습 넣기" — 복습에 넣기를 끄고 저장할 때만, 자동 복습 과목에는 없다', () => {
   const logger = fs.readFileSync(path.resolve(__dirname, '../components/SessionLogger.tsx'), 'utf8');
-  assert.ok(logger.includes("&& (intakeInfo?.kind === 'manual' ? !intakeSwitchOn : intakeInfo?.kind === 'auto' ? !intakeInfo.willRegister : false);"), '스위치를 켰거나 묶음이 찼으면 숨긴다');
-  assert.ok(logger.includes('const canSaveToReview = !activeReviewRun && !continueMode && Boolean(intakeInfo)'), '복습 측정 · 이어서 풀기 · 복습을 안 하는 저장에는 없다');
-  assert.ok(logger.includes("const created: StudyLog = sendNow && intakeInfo?.kind === 'auto' ? { ...created0, autoReviewCut: true } : created0;"));
+  assert.ok(logger.includes("const canSaveToReview = !activeReviewRun && !continueMode && intakeInfo?.kind === 'manual' && !intakeSwitchOn;"),
+    '스위치를 켰거나 자동 복습 과목(intake auto)이거나 복습 측정 · 이어서 풀기 · 복습 제외 저장이면 없다');
+  assert.ok(!logger.includes("{ ...created0, autoReviewCut: true }"), '자동 복습 묶음을 이 단추로 넣지 않는다');
   assert.ok(logger.includes(": sendNow && intakeInfo?.kind === 'manual' ? { kind: 'register', grade: intakeGrade ?? intakeInfo.feedback.recommended }"));
   assert.ok(logger.includes('<button onClick={() => handleFinalSave()}') && logger.includes('data-testid="save-to-review" onClick={() => handleFinalSave(true)}'), '저장 완료는 이벤트를 넘기지 않는다');
-  // 자동 복습: 바로 복습 넣기 표시(autoReviewCut)가 있으면 덜 차도 모은 기록(이번 포함)을 한 묶음으로 넣고 난도를 묻는다
-  const { registerAutoReview } = loadSource('utils/autoReview.ts');
-  const pending = (id, end, start, endPage, extra = {}) => ({ id, subjectId: 's', subjectStageId: 's', timestamp: end, timeSpentMinutes: 10, pagesRead: endPage - start + 1,
-    startPage: start, endPage, pageCountIsExplicit: true, unitReviewPending: true, isCondensed: true, reviewEnabled: false, autoReviewQueued: true, ...extra });
-  let logs = registerAutoReview([pending('a', '2026-11-03T01:00:00.000Z', 1, 2)], 'a', { by: 'pages', pages: 10 });
-  logs = registerAutoReview([...logs, pending('b', '2026-11-03T05:00:00.000Z', 3, 4, { autoReviewCut: true })], 'b', { by: 'pages', pages: 10 });
-  assert.deepEqual(logs.map(log => [log.id, Boolean(log.autoReviewRegistered), Boolean(log.autoReviewAsk)]), [['a', true, true], ['b', true, true]]);
 });

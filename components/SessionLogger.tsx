@@ -2645,18 +2645,14 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
 
   const chosenFeedbackGrade = (): SubjectGrade => feedbackChoice ?? feedbackInfo?.recommended ?? 'good';
 
-  // 12월 20일 "저장완료 옆 복습 넣기": 저장 완료가 이번 공부를 복습에 넣지 않을 때(기다리는 기록으로 남거나 자동 복습 묶음이 덜 찼을 때)만 보인다
-  const canSaveToReview = !activeReviewRun && !continueMode && Boolean(intakeInfo)
-    && (intakeInfo?.kind === 'manual' ? !intakeSwitchOn : intakeInfo?.kind === 'auto' ? !intakeInfo.willRegister : false);
-  /**
-   * toReview: 저장하면서 지금 복습에 넣는다. 자동 복습 과목은 덜 찬 묶음(이번 공부 포함)도 측정 도중 "바로 복습 넣기"처럼 넣고 난도는 넣은 뒤 묻는다.
-   * 아니면 "복습에 넣기"를 켜고 저장한 것과 같다(고른 난도, 안 골랐으면 추천 난도).
-   */
+  // 12월 20일 "저장완료 옆 복습 넣기": 저장 완료가 이번 공부를 복습에 넣지 않을 때(복습에 넣기를 끄고 기다리는 기록으로 남을 때)만 보인다.
+  // 같은 날 "자동 복습이 켜 있으면 기록에서 복습넣기 버튼이 나오지 않도록": 자동 복습 과목에는 없다(묶음은 정한 양이 차면 넣는다)
+  const canSaveToReview = !activeReviewRun && !continueMode && intakeInfo?.kind === 'manual' && !intakeSwitchOn;
+  /** toReview: 저장하면서 지금 복습에 넣는다. "복습에 넣기"를 켜고 저장한 것과 같다(고른 난도, 안 골랐으면 추천 난도) */
   const handleFinalSave = (toReview = false) => {
-    const created0 = createCurrentSessionLog();
-    if (!created0) return;
+    const created = createCurrentSessionLog();
+    if (!created) return;
     const sendNow = toReview && canSaveToReview;
-    const created: StudyLog = sendNow && intakeInfo?.kind === 'auto' ? { ...created0, autoReviewCut: true } : created0;
     // 복습과목을 재는 중에 "저장 완료"로 이번 복습에 남은 장수를 다 채웠으면 그 복습은 끝난 것이다: "복습 완료"와 같이 마친다.
     // (예전에는 복습이 남은 0장으로 오늘 할 일에 그대로 남아 "측정 필요 · 필요 횟수 0회"로 보였다)
     if (activeReviewRun && activeReviewTiming && activeReviewTiming.pages > 0 && created.pagesRead >= activeReviewTiming.remainingPages) {
@@ -2667,10 +2663,10 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
     // 복습 측정 기록은 피드백만 남기고, 일정은 복습 완료 때 원래 기록이 갱신한다.
     const nextLog: StudyLog = activeReviewRun ? { ...created, feedbackGrade: chosenFeedbackGrade() } : created;
 
-    // 지금 복습에 넣으면: 자동 복습이 아닌 과목은 "복습에 넣기"를 켠 것처럼(고른 난도, 없으면 추천), 자동 복습 과목은 위 표시(autoReviewCut)로 넣는다
+    // 지금 복습에 넣으면 "복습에 넣기"를 켠 것처럼(고른 난도, 없으면 추천)
     const intake: ReviewIntake | undefined = activeReviewRun ? undefined
       : sendNow && intakeInfo?.kind === 'manual' ? { kind: 'register', grade: intakeGrade ?? intakeInfo.feedback.recommended }
-      : sendNow ? undefined : currentIntake();
+      : currentIntake();
     setPendingAutoAdvanceLogId(null);
     // 복습에 넣기를 기다리는 기록의 새 노트는 이전 쪽 노트에 아직 합치지 않는다(29일 버그: 누르지 않아도 이전 노트가 바뀌었다).
     // "복습에 넣기"를 누를 때 합친다(App.handleRegisterReview). 기다리지 않는 기록(복습 측정 등)은 전처럼 바로 합친다.
@@ -3758,7 +3754,7 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
               </button>
               {canSaveToReview && (
                 <button type="button" data-testid="save-to-review" onClick={() => handleFinalSave(true)}
-                  title={intakeInfo?.kind === 'auto' ? '모은 공부(이번 포함)를 지금 한 묶음으로 복습에 넣어요. 난도는 넣은 뒤 물어요.' : '기다리는 기록(이번 포함)을 지금 복습에 넣어요.'}
+                  title="기다리는 기록(이번 포함)을 지금 복습에 넣어요."
                   className="w-full rounded-2xl bg-indigo-600 py-4 text-lg font-black text-white shadow-lg shadow-indigo-100">
                   복습 넣기
                 </button>
