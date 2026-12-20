@@ -49,3 +49,14 @@ export const recommendedRangeParts = (subject: Subject, start: number, pages: nu
     return index === 0 ? span : `${range.name} ${span}`;
   });
 };
+
+/**
+ * 12월 20일 점검: 페이지 글자 뒤에 붙는 조사(받침이 있으면 앞 것, 없으면 뒤 것). "10단원이 차면" · "10P가 차면" · "문제를".
+ * 한글은 받침으로, 숫자 · 영어 글자는 읽는 소리의 받침(엘 · 엠 · 엔 · 알, 영 · 일 · 삼 · 육 · 칠 · 팔)으로 고른다.
+ */
+export const pageJosa = (label: string, withFinal: string, withoutFinal: string) => {
+  const last = (label.trim().slice(-1) || 'P').toUpperCase();
+  const code = last.charCodeAt(0) - 0xac00;
+  if (code >= 0 && code < 11172) return code % 28 ? withFinal : withoutFinal;
+  return /[LMNR013678]/.test(last) ? withFinal : withoutFinal;
+};

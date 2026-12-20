@@ -13514,7 +13514,9 @@ test('12월 20일: 자동 복습 하나에 모을 공부를 페이지로도 — 
   assert.ok(info.kind === 'auto' && !info.willRegister && info.pages === 8 && info.goal.by === 'pages' && info.goal.pages === 10);
   assert.ok(reviewIntakeInfo({ ...subject, autoReviewPages: 8 }, [earlier], draft, false, now).willRegister);
   const section = fs.readFileSync(path.resolve(__dirname, '../components/ReviewIntakeSection.tsx'), 'utf8');
-  assert.ok(section.includes("info.goal.by === 'pages'") && section.includes('가 차면`} 복습에 들어가요.'));
+  assert.ok(section.includes("info.goal.by === 'pages'") && section.includes("${pageJosa(pageLabel, '이', '가')} 차면`} 복습에 들어가요."));
+  const { pageJosa } = loadSource('utils/pageLabel.ts');
+  assert.deepEqual(['P', '문제', '단원', '회', 'n', '쪽'].map(label => `${label}${pageJosa(label, '이', '가')}`), ['P가', '문제가', '단원이', '회가', 'n이', '쪽이']);
   // 설정 · 불러오기 · 앱이 정한 양을 쓴다
   const app = fs.readFileSync(path.resolve(__dirname, '../App.tsx'), 'utf8');
   assert.ok(app.includes("...(subject.autoReviewBy === 'pages' ? { autoReviewBy: 'pages' as const } : {}),") && app.includes('registerAutoReview(next, log.id, autoReviewGoalOf(subject)'));

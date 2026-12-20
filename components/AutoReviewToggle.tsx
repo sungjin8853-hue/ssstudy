@@ -1,6 +1,6 @@
 import React from 'react';
 import { DEFAULT_AUTO_REVIEW_PAGES } from '../utils/autoReview';
-import { DEFAULT_PAGE_LABEL, pageWord } from '../utils/pageLabel';
+import { DEFAULT_PAGE_LABEL, pageJosa, pageWord } from '../utils/pageLabel';
 
 /**
  * 23일 "자동복습 끄고 키는 거는 학습 설정에서 과목을 처음 만들때 설정가능하게, 혹은 학습설정에서 수정으로":
@@ -66,7 +66,7 @@ export const AutoReviewToggle: React.FC<{
       <span className={`text-sm font-black ${dark ? 'text-slate-300' : 'text-slate-700'}`}>{byPages ? word : '시간'}</span>
       <span className={`w-full text-[12px] font-bold ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
         {byPages
-          ? ((pages ?? DEFAULT_AUTO_REVIEW_PAGES) <= 0 ? `0${word}면 공부를 저장할 때마다 넣어요.` : `이만큼 ${word}를 공부하면 한 묶음으로 복습에 넣어요.`)
+          ? ((pages ?? DEFAULT_AUTO_REVIEW_PAGES) <= 0 ? `0${word}${pageJosa(word, '이면', '면')} 공부를 저장할 때마다 넣어요.` : `이만큼 ${word}${pageJosa(word, '을', '를')} 공부하면 한 묶음으로 복습에 넣어요.`)
           : (hours ?? 1) <= 0 ? '0시간이면 공부를 저장할 때마다 넣어요.' : '이만큼 공부가 모이면 한 묶음으로 복습에 넣어요.'}
       </span>
     </div>

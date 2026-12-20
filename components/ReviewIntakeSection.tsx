@@ -3,6 +3,7 @@ import { formatSpeed, SUBJECT_GRADE_LABELS, SUBJECT_GRADES } from '../utils/subj
 import type { SubjectGrade } from '../utils/subjectFeedback';
 import type { ReviewIntakeFeedback, ReviewIntakeInfo } from '../utils/reviewIntake';
 import { formatReviewInterval } from './ReviewPracticeScreen';
+import { pageJosa } from '../utils/pageLabel';
 
 /**
  * 17일: 학습량 입력에서 고르는 "복습에 넣기"와 난도 피드백(전에는 오늘 할 일의 "복습에 넣기" 창).
@@ -51,7 +52,7 @@ export const ReviewIntakeSection: React.FC<{
           {info.goal.by === 'pages'
             ? (info.willRegister
               ? `이번 저장으로 모은 공부 ${formatPageCount(info.pages)}${pageLabel}(${Math.round(info.minutes)}분)이 한 묶음으로 복습에 들어가요. 난도를 골라 주세요.`
-              : `모은 공부 ${formatPageCount(info.pages)}${pageLabel}(이번 포함) · ${info.goal.pages <= 0 ? '저장할 때마다' : `${formatPageCount(info.goal.pages)}${pageLabel}가 차면`} 복습에 들어가요.`)
+              : `모은 공부 ${formatPageCount(info.pages)}${pageLabel}(이번 포함) · ${info.goal.pages <= 0 ? '저장할 때마다' : `${formatPageCount(info.goal.pages)}${pageLabel}${pageJosa(pageLabel, '이', '가')} 차면`} 복습에 들어가요.`)
             : info.willRegister
             ? `이번 저장으로 모은 공부 ${Math.round(info.minutes)}분이 한 묶음으로 복습에 들어가요. 난도를 골라 주세요.`
             : `모은 공부 ${Math.round(info.minutes)}분(이번 포함) · ${info.hours <= 0 ? '저장할 때마다' : `${info.hours}시간이 차면`} 복습에 들어가요.`}
