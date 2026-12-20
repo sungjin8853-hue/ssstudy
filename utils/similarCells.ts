@@ -51,6 +51,51 @@ export const retagAfterReplace = <T extends NoteOwner>(logs: readonly T[], remov
   return moved.map(log => (log.id === kept.id ? withSimilarCellTags(log, moved) : log));
 };
 
+const sameTags = (a?: readonly SimilarCellTag[], b?: readonly SimilarCellTag[]) => JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
+
+/**
+ * 12월 20일 "고쳐도 태그를 생기게 해야지": 노트를 고친 기록(editedIds)마다, 다른 기록이 그 기록을 가리키던 태그를 걷어 내고
+ * 그 기록의 태그를 같은 과목의 앞 · 뒤 모든 노트(그리고 그 노트 안)와 다시 찾는다. 보일 때는 양쪽에서 모으므로 짝은 한쪽에만 있으면 된다.
+ * 지운 기록(goneIds)을 가리키던 태그는 걷어 낸다. 바뀐 것이 없으면 같은 배열을 돌려준다.
+ */
+export const retagEditedNotes = <T extends NoteOwner>(logs: readonly T[], editedIds: readonly string[], goneIds: readonly string[] = []): readonly T[] => {
+  const next: T[] = [...logs];
+  let changed = false;
+  const setTags = (index: number, tags: SimilarCellTag[] | undefined) => {
+    const log = next[index];
+    const value = tags && tags.length ? tags : undefined;
+    if (sameTags(log.similarCells, value)) return;
+    next[index] = { ...log, similarCells: value };
+    changed = true;
+  };
+  const gone = new Set(goneIds);
+  if (gone.size) next.forEach((log, index) => {
+    if (log.similarCells?.some(tag => gone.has(tag.otherLogId))) setTags(index, log.similarCells.filter(tag => !gone.has(tag.otherLogId)));
+  });
+  [...new Set(editedIds)].forEach(id => {
+    const at = next.findIndex(log => log.id === id);
+    if (at < 0) return;
+    const edited = next[at];
+    if (edited.reviewParentSubjectId) return;
+    next.forEach((log, index) => {
+      if (index === at || log.subjectId !== edited.subjectId || !log.similarCells?.some(tag => tag.otherLogId === id)) return;
+      setTags(index, log.similarCells.filter(tag => tag.otherLogId !== id));
+    });
+    const memo = edited.reviewMemo ?? '';
+    const others = next
+      .filter(log => log.id !== id && log.subjectId === edited.subjectId && !log.reviewParentSubjectId && (log.reviewMemo ?? '').trim().length > 0)
+      .sort((a, b) => a.timestamp.localeCompare(b.timestamp))
+      .map(log => ({ id: log.id, memo: log.reviewMemo ?? '' }));
+    let tags: SimilarCellTag[] = [];
+    if (memo.trim()) {
+      try { tags = withLogShorthand(edited, () => findSimilarCellTags(memo, others, id, 60)); } catch { tags = []; }
+    }
+    setTags(at, tags);
+  });
+  if (!changed) return logs;
+  return next;
+};
+
 export interface SimilarCellView {
   key: string;
   /** 비슷한 칸이 든 줄 글(분류기준 표시는 뺀다) */

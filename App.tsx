@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { Subject, StudyLog, TagDefinition, ReviewMemoDocument, ReviewMeasurement } from './types';
 import { dedupeIdenticalQuestions } from './utils/reviewDuplicates';
 import { withReviewMemoDocument } from './utils/reviewMemoDocument';
@@ -25,7 +25,7 @@ import { applyReviewGateOutcomes, applyReviewRemoval, clearReviewGateRetries, co
 import { readEditIntake } from './utils/reviewEditIntake';
 import { mergeNoteIntoEarlier } from './utils/noteMerge';
 import { recordNoteMerges } from './utils/noteMergeLog';
-import { retagAfterReplace, withSimilarCellTags } from './utils/similarCells';
+import { retagAfterReplace, retagEditedNotes, withSimilarCellTags } from './utils/similarCells';
 import { autoReviewHoursOf, chooseAutoReviewGrade, flushFilledAutoGroups, registerAutoReview } from './utils/autoReview';
 import { excludeLogFromReview } from './utils/reviewDelete';
 import { addLogToReview, removeLogFromReview } from './utils/studyRecord';
@@ -375,6 +375,46 @@ const App: React.FC = () => {
     const next = dedupeIdenticalQuestions(logs);
     if (next !== logs) setLogs(next);
   }, [logs]);
+
+  // 12월 20일 "고쳐도 태그를 생기게": 노트가 바뀌면(노트 시트 · 복습 중 고치기 · 합치기 · 노트지 · 다른 기기 등 어디서든)
+  // 잠깐 멈춘 뒤 그 노트의 비슷한 셀 태그를 앞뒤 노트와 다시 찾는다. 지운 기록을 가리키던 태그는 걷어 낸다. 화면을 떠날 때는 바로 한다.
+  const noteSnapshotRef = useRef<Map<string, string> | null>(null);
+  const retagQueueRef = useRef({ edited: new Set<string>(), gone: new Set<string>() });
+  const retagTimerRef = useRef<number | undefined>(undefined);
+  const flushRetag = useCallback(() => {
+    window.clearTimeout(retagTimerRef.current);
+    retagTimerRef.current = undefined;
+    const queue = retagQueueRef.current;
+    if (!queue.edited.size && !queue.gone.size) return;
+    const edited = [...queue.edited];
+    const gone = [...queue.gone];
+    queue.edited.clear();
+    queue.gone.clear();
+    setLogs(prev => retagEditedNotes(prev, edited, gone) as StudyLog[]);
+  }, []);
+  useEffect(() => {
+    if (!storageLoaded) return;
+    const current = new Map(logs.map(log => [log.id, log.reviewMemo ?? '']));
+    const before = noteSnapshotRef.current;
+    noteSnapshotRef.current = current;
+    if (!before) return;
+    const queue = retagQueueRef.current;
+    current.forEach((memo, id) => { if (before.has(id) && before.get(id) !== memo) queue.edited.add(id); });
+    before.forEach((_memo, id) => { if (!current.has(id)) { queue.gone.add(id); queue.edited.delete(id); } });
+    if (!queue.edited.size && !queue.gone.size) return;
+    window.clearTimeout(retagTimerRef.current);
+    retagTimerRef.current = window.setTimeout(flushRetag, 700);
+  }, [storageLoaded, logs, flushRetag]);
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState === 'hidden') flushRetag(); };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', flushRetag);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', flushRetag);
+      window.clearTimeout(retagTimerRef.current);
+    };
+  }, [flushRetag]);
 
   // AI 팁 로직
   useEffect(() => {

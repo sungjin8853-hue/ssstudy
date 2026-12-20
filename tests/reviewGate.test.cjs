@@ -13432,3 +13432,45 @@ test('12월 20일 점검: 비슷한 셀 — 링크 칸은 빼고, 따옴표 · �
   const app = fs.readFileSync(path.resolve(__dirname, '../App.tsx'), 'utf8');
   assert.match(app, /return retagAfterReplace\(\[\.\.\.rest, enrichedLog\], logIds, enrichedLog\)/);
 });
+
+test('12월 20일: 노트를 고쳐도 비슷한 셀 태그가 생기고 · 없어지고, 지운 기록을 가리키던 태그는 걷어 낸다', () => {
+  const { withSimilarCellTags, retagEditedNotes, similarCellsForQuestion } = loadSource('utils/similarCells.ts');
+  const { buildReviewQuestions } = loadSource('utils/reviewQuestions.ts');
+  const pick = (memo, answer) => buildReviewQuestions(memo).questions.find(question => question.answer === answer);
+  const old = { id: 'a', subjectId: 's', timestamp: '2026-12-01T00:00:00.000Z', reviewMemo: '핵 : 유전', startPage: 1, endPage: 4 };
+  const fresh = withSimilarCellTags({ id: 'b', subjectId: 's', timestamp: '2026-12-02T00:00:00.000Z', reviewMemo: '세포벽 : 식물 세포 바깥 벽', startPage: 5, endPage: 7 }, [old]);
+  const elsewhere = { id: 'c', subjectId: 't', timestamp: '2026-12-03T00:00:00.000Z', reviewMemo: '세포막 : 다른 과목' };
+  assert.equal(fresh.similarCells, undefined, '저장할 때는 짝이 없었다');
+  const logs = [old, fresh, elsewhere];
+  assert.equal(retagEditedNotes(logs, ['a']), logs, '바뀐 것이 없으면 같은 배열');
+  // 옛 노트(앞 기록)에 비슷한 줄을 더하면 태그가 생기고 양쪽 문제에서 보인다
+  const edited = logs.map(log => (log.id === 'a' ? { ...log, reviewMemo: '핵 : 유전\n세포막 : 세포를 둘러싼 막' } : log));
+  const retagged = retagEditedNotes(edited, ['a']);
+  assert.deepEqual(retagged.find(log => log.id === 'a').similarCells, [{ cell: '세포막', otherLogId: 'b', otherCell: '세포벽' }]);
+  assert.equal(retagged.find(log => log.id === 'c').similarCells, undefined, '다른 과목은 건드리지 않는다');
+  const bNow = retagged.find(log => log.id === 'b');
+  assert.deepEqual(similarCellsForQuestion(bNow, pick(bNow.reviewMemo, '식물 세포 바깥 벽'), retagged).map(item => [item.text, item.pages]), [['세포막 : 세포를 둘러싼 막', 'p.1–4']]);
+  const aNow = retagged.find(log => log.id === 'a');
+  assert.deepEqual(similarCellsForQuestion(aNow, pick(aNow.reviewMemo, '세포를 둘러싼 막'), retagged).map(item => item.text), ['세포벽 : 식물 세포 바깥 벽']);
+  assert.deepEqual(similarCellsForQuestion(aNow, pick(aNow.reviewMemo, '유전'), retagged), []);
+  // 뒤 기록을 고쳐도: 앞 기록이 가리키던 태그를 걷고 뒤 기록 쪽에 다시 찾는다(보이는 것은 같다)
+  const bEdited = retagged.map(log => (log.id === 'b' ? { ...log, reviewMemo: '세포벽 : 식물 세포 바깥 벽\n엽록체 : 광합성' } : log));
+  const again = retagEditedNotes(bEdited, ['b']);
+  assert.equal(again.find(log => log.id === 'a').similarCells, undefined);
+  assert.deepEqual(again.find(log => log.id === 'b').similarCells, [{ cell: '세포벽', otherLogId: 'a', otherCell: '세포막' }]);
+  assert.equal(similarCellsForQuestion(again.find(log => log.id === 'a'), pick(aNow.reviewMemo, '세포를 둘러싼 막'), again).length, 1);
+  // 비슷한 줄을 지우면 태그도 없어진다
+  const removed = retagEditedNotes(again.map(log => (log.id === 'a' ? { ...log, reviewMemo: '핵 : 유전' } : log)), ['a']);
+  assert.equal(removed.find(log => log.id === 'b').similarCells, undefined);
+  // 같은 노트 안에서 고쳐 생긴 짝도
+  const self = retagEditedNotes([{ ...old, reviewMemo: '세포막 : 막\n세포벽 : 벽' }], ['a']);
+  assert.deepEqual(self[0].similarCells, [{ cell: '세포막', otherLogId: 'a', otherCell: '세포벽' }]);
+  // 기록을 지우면 그 기록을 가리키던 태그를 걷는다
+  const cleaned = retagEditedNotes(again.filter(log => log.id !== 'a'), [], ['a']);
+  assert.equal(cleaned.find(log => log.id === 'b').similarCells, undefined);
+  // 앱은 노트가 바뀐 기록을 모아 잠깐 뒤(화면을 떠나면 바로) 다시 찾는다
+  const app = fs.readFileSync(path.resolve(__dirname, '../App.tsx'), 'utf8');
+  assert.match(app, /setLogs\(prev => retagEditedNotes\(prev, edited, gone\)/);
+  assert.match(app, /before\.get\(id\) !== memo\) queue\.edited\.add\(id\)/);
+  assert.match(app, /window\.addEventListener\('pagehide', flushRetag\)/);
+});
