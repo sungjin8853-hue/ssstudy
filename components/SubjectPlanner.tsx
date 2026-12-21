@@ -295,7 +295,7 @@ export const SubjectPlanner: React.FC<Props> = ({ onAddSubject }) => {
             </p>
           )}
           <AlwaysBasicReviewToggle value={alwaysBasicReview} onChange={setAlwaysBasicReview} testId="new-plan-always-basic-review" />
-          <AutoReviewToggle value={autoReviewRegister} onChange={setAutoReviewRegister} mode={autoReviewMode} onModeChange={setAutoReviewMode} testId="new-plan-auto-review" />
+          <AutoReviewToggle value={autoReviewRegister} onChange={setAutoReviewRegister} mode={autoReviewMode} onModeChange={setAutoReviewMode} hasUnits={hasChapters} testId="new-plan-auto-review" />
           <PlanPriorityNote />
           <p className="px-1 text-[13px] font-bold text-slate-500">
             학습 측정 자동 선택에서는 필수가 먼저 나오고, 같은 그룹 안에서는 예상 시간이 짧은 과목부터 선택됩니다.

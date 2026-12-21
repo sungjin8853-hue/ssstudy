@@ -1509,7 +1509,8 @@ export const Analytics: React.FC<Props> = ({
                         <AutoReviewToggle dark value={Boolean(editForm?.autoReviewRegister)}
                           onChange={value => setEditForm(prev => (prev ? { ...prev, autoReviewRegister: value } : prev))}
                           mode={editForm?.autoReviewMode ?? 'unit'}
-                          onModeChange={mode => setEditForm(prev => (prev ? { ...prev, autoReviewMode: mode } : prev))} testId="edit-auto-review" />
+                          onModeChange={mode => setEditForm(prev => (prev ? { ...prev, autoReviewMode: mode } : prev))}
+                          hasUnits={getSubjectStages(sub).some(stage => getStageChapters(sub, stage).length > 0)} testId="edit-auto-review" />
                       </div>
                     )}
                   </div>

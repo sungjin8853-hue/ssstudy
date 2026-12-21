@@ -47,7 +47,9 @@ export const reviewIntakeInfo = (subject: Subject, logs: readonly StudyLog[], dr
   if (subject.autoReviewRegister) {
     // 12월 21일: 넣을 때는 기다리는 기록을 모두(켜기 전에 저장한 것도) 넣는다
     const waiting = logs.filter(log => log.id !== draft.id && log.subjectId === subject.id && log.unitReviewPending && !log.reviewParentSubjectId && !log.isRepeatReview && stageOf(log) === stageOf(draft));
-    const members = [...waiting, draft];
+    // 12월 21일 점검: 아직 끝까지 풀지 않은 "이어서 풀기" 기록은 빼고, 이번 저장이 이어 받는 것(draft.continuedFromIds)만 함께 센다(넣는 계산과 같게)
+    const resuming = new Set(draft.continuedFromIds ?? []);
+    const members = [...waiting.filter(log => !log.continueLater || resuming.has(log.id)), draft];
     const minutes = sum(members, log => log.timeSpentMinutes);
     const hours = autoReviewHoursOf(subject);
     const goal = autoReviewGoalFor(subject);
@@ -55,7 +57,7 @@ export const reviewIntakeInfo = (subject: Subject, logs: readonly StudyLog[], dr
     const { pages } = autoReviewCollected(members);
     // 이번 저장이 이어 받은 "이어서 풀기" 기록은 저장할 때 이어서 풀기 표시가 풀린다(그래서 이 묶음에 함께 든다)
     const open = members.map(log => (log.continueLater ? { ...log, continueLater: undefined } : log));
-    const willRegister = finished || autoReviewFilled(open, goal, all.map(log => (log.continueLater ? { ...log, continueLater: undefined } : log)));
+    const willRegister = finished || autoReviewFilled(open, goal, all.map(log => (resuming.has(log.id) ? { ...log, continueLater: undefined } : log)));
     if (!willRegister) return { kind: 'auto', willRegister, minutes, hours, goal, pages, mode, feedback: null };
     const ids = new Set(members.map(log => log.id));
     const atMs = Date.parse(draft.timestamp) || nowMs;

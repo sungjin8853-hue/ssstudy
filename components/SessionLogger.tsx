@@ -2553,13 +2553,14 @@ export const SessionLogger: React.FC<Props> = ({ subjects, logs, activeWeekday: 
       id: '__intake_draft__', subjectId, ...measurement, ...getSessionTimes(studySeconds, organizationSeconds),
       timestamp: new Date().toISOString(), studyDate: activeStudyDate, studyWeekday: activeWeekday, isReviewed: false,
       isCondensed: reviewChoice !== 'include', reviewEnabled: reviewChoice === 'include', unitReviewPending: true,
-      subjectStageId: getActiveSubjectStage(selectedSubject)?.id || selectedSubject.id
+      subjectStageId: getActiveSubjectStage(selectedSubject)?.id || selectedSubject.id,
+      ...(activeResume ? { continuedFromIds: activeResume.ids } : {})
     } as StudyLog;
     if (!willWaitForReview(draft)) return null;
     const finished = getSubjectRemainingPageCount(selectedSubject) - getLogProgressPages(draft) <= 0;
     return reviewIntakeInfo(selectedSubject, logs, draft, finished, Date.now());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, activeReviewRun, continueMode, selectedSubject, startPage, readAmount, solvedPageCount, remainingSubjectPages, stageChapters, reviewChoice, logs, subjectId]);
+  }, [step, activeReviewRun, continueMode, selectedSubject, startPage, readAmount, solvedPageCount, remainingSubjectPages, stageChapters, reviewChoice, logs, subjectId, activeResume?.ids.join(",")]);
   const intakeSwitchOn = intakeInfo?.kind === 'manual' ? (intakeOn ?? intakeInfo.finishedChapters.length > 0) : false;
   const currentIntake = (): ReviewIntake | undefined => {
     if (!intakeInfo) return undefined;

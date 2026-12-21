@@ -13555,3 +13555,18 @@ test('12월 21일: 자동 복습으로 넣을 때는 단위와 상관없이 지�
   const onlyOld = [pending('old', '2026-11-01T01:00:00.000Z', 1, 10)];
   assert.equal(flushFilledAutoGroups(onlyOld, 's', { by: 'always' }), onlyOld);
 });
+
+test('12월 21일 점검: 저장 화면의 자동 복습 기록 수는 넣는 계산과 같다(끝까지 풀지 않은 이어서 풀기는 빼고, 이어 받는 것만) · 단원 없는 과목 안내', () => {
+  const { reviewIntakeInfo } = loadSource('utils/reviewIntake.ts');
+  const subject = { id: 's', name: '생물', startPage: 1, totalPages: 40, completedPages: 0, pageLabel: 'P', autoReviewRegister: true, autoReviewMode: 'always' };
+  const log = (id, start, end, extra = {}) => ({ id, subjectId: 's', subjectStageId: 's', startPage: start, endPage: end, pagesRead: end - start + 1, timeSpentMinutes: 20,
+    timestamp: '2026-11-01T01:00:00.000Z', unitReviewPending: true, ...extra });
+  const others = [log('w', 1, 2, { autoReviewWaiting: true }), log('c', 3, 3, { autoReviewWaiting: true, continueLater: true })];
+  const now = Date.parse('2026-11-02T00:00:00.000Z');
+  assert.equal(reviewIntakeInfo(subject, others, log('__intake_draft__', 4, 5), false, now).feedback.count, 2, '이어 받지 않는 이어서 풀기 기록은 빼고');
+  assert.equal(reviewIntakeInfo(subject, others, log('__intake_draft__', 4, 5, { continuedFromIds: ['c'] }), false, now).feedback.count, 3, '이어 받는 것은 함께');
+  const toggle = fs.readFileSync(path.resolve(__dirname, '../components/AutoReviewToggle.tsx'), 'utf8');
+  assert.ok(toggle.includes('이 과목은 단원이 없어서 과목을 다 끝낼 때 한 번에 넣어요.'));
+  const planner = fs.readFileSync(path.resolve(__dirname, '../components/SubjectPlanner.tsx'), 'utf8');
+  assert.ok(planner.includes('hasUnits={hasChapters}'));
+});

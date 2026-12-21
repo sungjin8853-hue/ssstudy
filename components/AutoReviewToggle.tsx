@@ -12,8 +12,10 @@ export const AutoReviewToggle: React.FC<{
    * onModeChange가 있을 때 자동 복습을 켜면 고르는 단추가 보인다. 이어서 풀기로 저장한 것은 어느 쪽이든 넣지 않는다
    */
   mode?: 'unit' | 'always'; onModeChange?: (mode: 'unit' | 'always') => void;
+  /** 12월 21일 점검: 단원이 없는 과목이면 "단위가 끝나면"은 과목을 다 끝낼 때 넣는다고 알린다 */
+  hasUnits?: boolean;
   dark?: boolean; testId?: string;
-}> = ({ value, onChange, mode = 'unit', onModeChange, dark = false, testId = 'auto-review-register' }) => {
+}> = ({ value, onChange, mode = 'unit', onModeChange, hasUnits = true, dark = false, testId = 'auto-review-register' }) => {
   const modeButton = (on: boolean) => `h-10 flex-1 px-3 text-sm font-black transition-colors ${on
     ? 'bg-indigo-600 text-white' : dark ? 'bg-slate-900 text-slate-300' : 'bg-slate-50 text-slate-600'}`;
   const pick = (next: 'unit' | 'always') => (event: React.MouseEvent) => { event.preventDefault(); event.stopPropagation(); onModeChange?.(next); };
@@ -46,7 +48,7 @@ export const AutoReviewToggle: React.FC<{
       </span>
       <span className={`text-[12px] font-bold ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
         {mode === 'unit'
-          ? '단원 끝 페이지까지 공부하면 그때까지의 기록을 한 묶음으로 넣어요.'
+          ? (hasUnits ? '단원 끝 페이지까지 공부하면 그때까지의 기록을 한 묶음으로 넣어요.' : '이 과목은 단원이 없어서 과목을 다 끝낼 때 한 번에 넣어요.')
           : '공부를 저장할 때마다 넣어요.'} 이어서 풀기로 저장한 것은 끝까지 풀고 저장할 때 함께 넣어요.
       </span>
     </div>
