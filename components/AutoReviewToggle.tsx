@@ -1,27 +1,22 @@
 import React from 'react';
-import { DEFAULT_AUTO_REVIEW_PAGES } from '../utils/autoReview';
-import { DEFAULT_PAGE_LABEL, pageJosa, pageWord } from '../utils/pageLabel';
 
 /**
  * 23일 "자동복습 끄고 키는 거는 학습 설정에서 과목을 처음 만들때 설정가능하게, 혹은 학습설정에서 수정으로":
  * 켜면 "복습에 넣기"를 누르지 않아도 공부를 저장하면 모인 공부가 한 묶음으로 복습에 들어간다.
- * 모을 시간(autoReviewHours)은 그대로 자동 복습 설정 창에서 고친다.
+ * 12월 21일부터 넣는 때는 단위가 끝나면 · 항상 둘 중에서 고른다(시간 · 페이지로 모으기는 없앴다).
  */
 export const AutoReviewToggle: React.FC<{
   value: boolean; onChange: (value: boolean) => void;
-  /** 23일: 복습 하나에 모을 공부 시간(자동 복습을 켰을 때만 보인다). 학습 실행에 있던 설정을 여기로 옮겼다 */
-  hours?: number; onHoursChange?: (hours: number) => void;
-  /** 12월 20일 "모을 공부시간 페이지로도": 시간 대신 페이지로 모을 수도 있다(onByChange가 있을 때만 고르는 단추가 보인다) */
-  by?: 'hours' | 'pages'; onByChange?: (by: 'hours' | 'pages') => void;
-  pages?: number; onPagesChange?: (pages: number) => void;
-  /** 과목의 페이지 글자(기본 P → "페이지") */
-  pageLabel?: string;
+  /**
+   * 12월 21일 "자동복습 켜기에 두개만 남기자, 페이지랑 시간은 없애고": 단위가 끝나면 넣기(unit) · 항상 넣기(always).
+   * onModeChange가 있을 때 자동 복습을 켜면 고르는 단추가 보인다. 이어서 풀기로 저장한 것은 어느 쪽이든 넣지 않는다
+   */
+  mode?: 'unit' | 'always'; onModeChange?: (mode: 'unit' | 'always') => void;
   dark?: boolean; testId?: string;
-}> = ({ value, onChange, hours, onHoursChange, by = 'hours', onByChange, pages, onPagesChange, pageLabel = DEFAULT_PAGE_LABEL, dark = false, testId = 'auto-review-register' }) => {
-  const byPages = by === 'pages' && Boolean(onPagesChange);
-  const word = pageWord(pageLabel);
-  const unitButton = (on: boolean) => `h-10 min-w-[56px] px-3 text-sm font-black transition-colors ${on
+}> = ({ value, onChange, mode = 'unit', onModeChange, dark = false, testId = 'auto-review-register' }) => {
+  const modeButton = (on: boolean) => `h-10 flex-1 px-3 text-sm font-black transition-colors ${on
     ? 'bg-indigo-600 text-white' : dark ? 'bg-slate-900 text-slate-300' : 'bg-slate-50 text-slate-600'}`;
+  const pick = (next: 'unit' | 'always') => (event: React.MouseEvent) => { event.preventDefault(); event.stopPropagation(); onModeChange?.(next); };
   return (
   <div className="flex flex-col gap-2">
   <button type="button" role="switch" aria-checked={value} data-testid={testId}
@@ -40,34 +35,19 @@ export const AutoReviewToggle: React.FC<{
       <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${value ? 'left-[22px]' : 'left-0.5'}`} />
     </span>
   </button>
-  {value && onHoursChange && (
-    <div data-testid={`${testId}-hours`} data-auto-review-by={byPages ? 'pages' : 'hours'} className={`flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2.5 ${dark ? 'border-slate-700 bg-slate-800' : 'border-slate-200 bg-white'}`}>
-      <span className={`w-full text-sm font-black ${dark ? 'text-white' : 'text-slate-800'}`}>{byPages ? `복습 하나에 모을 공부 ${word}` : '복습 하나에 모을 공부 시간'}</span>
-      {onByChange && onPagesChange && (
-        <span role="group" aria-label="모을 양을 세는 단위" className={`flex overflow-hidden rounded-xl border ${dark ? 'border-slate-600' : 'border-slate-300'}`}>
-          <button type="button" aria-pressed={!byPages} data-testid={`${testId}-by-hours`} className={unitButton(!byPages)}
-            onClick={event => { event.preventDefault(); event.stopPropagation(); onByChange('hours'); }} onMouseDown={event => event.stopPropagation()}>시간</button>
-          <button type="button" aria-pressed={byPages} data-testid={`${testId}-by-pages`} className={unitButton(byPages)}
-            onClick={event => { event.preventDefault(); event.stopPropagation(); onByChange('pages'); }} onMouseDown={event => event.stopPropagation()}>{word}</button>
-        </span>
-      )}
-      {byPages ? (
-        <input type="number" inputMode="numeric" min={0} step={1} value={pages ?? DEFAULT_AUTO_REVIEW_PAGES} aria-label={`복습 하나에 모을 ${word} 수`}
-          data-testid={`${testId}-pages-input`}
-          onChange={event => onPagesChange!(Math.max(0, Math.round(Number(event.target.value) || 0)))}
-          onClick={event => event.stopPropagation()} onMouseDown={event => event.stopPropagation()}
-          className={`h-10 w-20 rounded-xl border px-2 text-right text-base font-black outline-none ${dark ? 'border-slate-600 bg-slate-900 text-white' : 'border-slate-300 bg-slate-50 text-slate-900'}`} />
-      ) : (
-        <input type="number" inputMode="decimal" min={0} step={0.5} value={hours ?? 1} aria-label="복습 하나에 모을 공부 시간"
-          onChange={event => onHoursChange(Math.max(0, Number(event.target.value) || 0))}
-          onClick={event => event.stopPropagation()} onMouseDown={event => event.stopPropagation()}
-          className={`h-10 w-20 rounded-xl border px-2 text-right text-base font-black outline-none ${dark ? 'border-slate-600 bg-slate-900 text-white' : 'border-slate-300 bg-slate-50 text-slate-900'}`} />
-      )}
-      <span className={`text-sm font-black ${dark ? 'text-slate-300' : 'text-slate-700'}`}>{byPages ? word : '시간'}</span>
-      <span className={`w-full text-[12px] font-bold ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
-        {byPages
-          ? ((pages ?? DEFAULT_AUTO_REVIEW_PAGES) <= 0 ? `0${word}${pageJosa(word, '이면', '면')} 공부를 저장할 때마다 넣어요.` : `이만큼 ${word}${pageJosa(word, '을', '를')} 공부하면 한 묶음으로 복습에 넣어요.`)
-          : (hours ?? 1) <= 0 ? '0시간이면 공부를 저장할 때마다 넣어요.' : '이만큼 공부가 모이면 한 묶음으로 복습에 넣어요.'}
+  {value && onModeChange && (
+    <div data-testid={`${testId}-mode`} data-auto-review-mode={mode} className={`flex flex-col gap-2 rounded-xl border px-3 py-2.5 ${dark ? 'border-slate-700 bg-slate-800' : 'border-slate-200 bg-white'}`}>
+      <span className={`text-sm font-black ${dark ? 'text-white' : 'text-slate-800'}`}>언제 복습에 넣을까요</span>
+      <span role="group" aria-label="자동 복습에 넣는 때" className={`flex overflow-hidden rounded-xl border ${dark ? 'border-slate-600' : 'border-slate-300'}`}>
+        <button type="button" aria-pressed={mode === 'unit'} data-testid={`${testId}-mode-unit`} className={modeButton(mode === 'unit')}
+          onClick={pick('unit')} onMouseDown={event => event.stopPropagation()}>단위가 끝나면</button>
+        <button type="button" aria-pressed={mode === 'always'} data-testid={`${testId}-mode-always`} className={modeButton(mode === 'always')}
+          onClick={pick('always')} onMouseDown={event => event.stopPropagation()}>항상</button>
+      </span>
+      <span className={`text-[12px] font-bold ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
+        {mode === 'unit'
+          ? '단원 끝 페이지까지 공부하면 그때까지의 기록을 한 묶음으로 넣어요.'
+          : '공부를 저장할 때마다 넣어요.'} 이어서 풀기로 저장한 것은 끝까지 풀고 저장할 때 함께 넣어요.
       </span>
     </div>
   )}

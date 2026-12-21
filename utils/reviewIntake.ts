@@ -1,5 +1,5 @@
 import type { StudyLog, Subject } from '../types';
-import { autoReviewCollected, autoReviewFilled, autoReviewGoalOf, autoReviewGradeOf, autoReviewHoursOf } from './autoReview';
+import { autoReviewCollected, autoReviewFilled, autoReviewGoalFor, autoReviewGradeOf, autoReviewHoursOf, autoReviewModeOf } from './autoReview';
 import type { AutoReviewGoal } from './autoReview';
 import { chapterFeedbackOf, pendingChapterGroups } from './chapterReview';
 import { fsrsIntervalMs, fsrsReview } from './fsrs';
@@ -30,8 +30,10 @@ export interface ReviewIntakeFeedback {
 export type ReviewIntakeInfo =
   | { kind: 'manual'; feedback: ReviewIntakeFeedback; finishedChapters: string[] }
   | { kind: 'auto'; willRegister: boolean; minutes: number; hours: number; feedback: ReviewIntakeFeedback | null;
-      /** 12월 20일: 모을 양(시간 · 페이지)과 모은 페이지 */
-      goal: AutoReviewGoal; pages: number };
+      /** 12월 20일: 모을 양과 모은 페이지 */
+      goal: AutoReviewGoal; pages: number;
+      /** 12월 21일: 단위가 끝나면(unit) · 항상(always) */
+      mode: 'unit' | 'always' };
 
 const stageOf = (log: StudyLog) => log.subjectStageId || log.subjectId;
 const sum = (logs: readonly StudyLog[], pick: (log: StudyLog) => number) => logs.reduce((total, log) => total + (Number.isFinite(pick(log)) ? pick(log) : 0), 0);
@@ -47,14 +49,17 @@ export const reviewIntakeInfo = (subject: Subject, logs: readonly StudyLog[], dr
     const members = [...waiting, draft];
     const minutes = sum(members, log => log.timeSpentMinutes);
     const hours = autoReviewHoursOf(subject);
-    const goal = autoReviewGoalOf(subject);
+    const goal = autoReviewGoalFor(subject);
+    const mode = autoReviewModeOf(subject);
     const { pages } = autoReviewCollected(members);
-    const willRegister = finished || autoReviewFilled(members, goal);
-    if (!willRegister) return { kind: 'auto', willRegister, minutes, hours, goal, pages, feedback: null };
+    // 이번 저장이 이어 받은 "이어서 풀기" 기록은 저장할 때 이어서 풀기 표시가 풀린다(그래서 이 묶음에 함께 든다)
+    const open = members.map(log => (log.continueLater ? { ...log, continueLater: undefined } : log));
+    const willRegister = finished || autoReviewFilled(open, goal, all.map(log => (log.continueLater ? { ...log, continueLater: undefined } : log)));
+    if (!willRegister) return { kind: 'auto', willRegister, minutes, hours, goal, pages, mode, feedback: null };
     const ids = new Set(members.map(log => log.id));
     const atMs = Date.parse(draft.timestamp) || nowMs;
     return {
-      kind: 'auto', willRegister, minutes, hours, goal, pages,
+      kind: 'auto', willRegister, minutes, hours, goal, pages, mode,
       feedback: {
         speed: speedPerHour(sum(members, log => log.pagesRead), minutes),
         previousSpeed: previousUnitSpeed(all, subject.id, members),

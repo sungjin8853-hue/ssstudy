@@ -3,6 +3,7 @@ import { getLogProgressPages, getLogStudyDate } from './schedule';
 import { fsrsIntervalMs, fsrsReview } from './fsrs';
 import { registerPendingLog } from './review';
 import { retagAfterReplace } from './similarCells';
+import { pendingChapterGroups } from './chapterReview';
 import { pastSessions, previousUnitSpeed, recommendSubjectGrade, speedPerHour, SUBJECT_GRADE_RATING } from './subjectFeedback';
 import type { SubjectGrade } from './subjectFeedback';
 
@@ -31,7 +32,25 @@ export const autoReviewHoursOf = (subject: Pick<Subject, 'autoReviewHours'> | un
  * 시간은 기록의 공부 시간 합, 페이지는 기록의 진척 페이지 합(단원 사이 건너뜀을 뺀 것, 계획의 페이지와 같다). 0이면 둘 다 저장할 때마다 넣는다.
  */
 export const DEFAULT_AUTO_REVIEW_PAGES = 10;
-export type AutoReviewGoal = { by: 'hours'; hours: number } | { by: 'pages'; pages: number };
+/**
+ * 12월 21일 "단위가 끝나면 자동으로 넣는 것과 항상 넣는 것만": unit은 묶음의 단원이 끝났는지(unitDone)로, always는 늘 찼다.
+ * hours · pages는 예전 설정(이제 화면에서 고르지 않는다. 시험 · 예전 기록 계산에만 남는다)
+ */
+export type AutoReviewGoal = { by: 'hours'; hours: number } | { by: 'pages'; pages: number } | { by: 'always' }
+  | { by: 'unit'; unitDone: (group: readonly StudyLog[], logs: readonly StudyLog[]) => boolean };
+
+export const autoReviewModeOf = (subject: Pick<Subject, 'autoReviewMode'> | undefined): 'unit' | 'always' => (subject?.autoReviewMode === 'unit' ? 'unit' : 'always');
+
+/** 단원(단위)이 끝난 기다리는 묶음인가: 그 묶음 기록이 든 단원을 끝 페이지까지 공부했다(저장 화면 "여기서 단위가 끝나요"와 같은 계산) */
+export const autoUnitDoneOf = (subject: Subject) => (group: readonly StudyLog[], logs: readonly StudyLog[]) => {
+  const ids = new Set(group.map(log => log.id));
+  return pendingChapterGroups(subject, logs).some(chapter => chapter.finished && chapter.number !== null && chapter.logs.some(log => ids.has(log.id)));
+};
+
+/** 과목의 자동 복습 기준(12월 21일부터 단위 · 항상 둘) */
+export const autoReviewGoalFor = (subject: Subject): AutoReviewGoal => (
+  autoReviewModeOf(subject) === 'unit' ? { by: 'unit', unitDone: autoUnitDoneOf(subject) } : { by: 'always' }
+);
 
 export const autoReviewPagesOf = (subject: Pick<Subject, 'autoReviewPages'> | undefined) => {
   const pages = Number(subject?.autoReviewPages);
@@ -53,9 +72,12 @@ export const autoReviewCollected = (group: readonly StudyLog[]) => ({
   pages: group.reduce((sum, log) => sum + (Number(getLogProgressPages(log)) || 0), 0)
 });
 
-/** 모은 공부가 정한 양만큼 찼는가 */
-export const autoReviewFilled = (group: readonly StudyLog[], goal: number | AutoReviewGoal | undefined) => {
+/** 모은 공부가 정한 양만큼 찼는가. 12월 21일: "이어서 풀기"로 저장한 기록이 든 묶음은 끝까지 풀 때까지 넣지 않는다 */
+export const autoReviewFilled = (group: readonly StudyLog[], goal: number | AutoReviewGoal | undefined, logs: readonly StudyLog[] = group) => {
+  if (group.some(log => log.continueLater)) return false;
   const target = goalOf(goal);
+  if (target.by === 'always') return true;
+  if (target.by === 'unit') return target.unitDone(group, logs);
   const { minutes, pages } = autoReviewCollected(group);
   return target.by === 'pages' ? pages >= target.pages - 1e-9 : minutes >= target.hours * 60 - 1e-9;
 };
@@ -177,6 +199,10 @@ export const registerAutoReview = (
 ): StudyLog[] => {
   const incoming0 = logs.find(log => log.id === logId);
   if (!incoming0 || !incoming0.unitReviewPending) return logs;
+  // 12월 21일 "이어서 풀기를 하면 자동 복습으로 넣지 않고": 모으는 중으로만 둔다(합치지도, 다른 단계 묶음을 넣지도 않는다). 끝까지 풀어 저장할 때 함께 넣는다
+  if (incoming0.continueLater) {
+    return logs.map(log => (log.id === logId ? { ...log, autoReviewQueued: undefined, autoReviewCut: undefined, autoReviewWaiting: true, autoReviewAsk: undefined } : log));
+  }
   const atMs = endMs(incoming0);
   const register = (current: StudyLog[], ids: string[]) => registerAutoGroup(beforeRegister(current, ids), ids, atMs);
   const cut = force || Boolean(incoming0.autoReviewCut);
@@ -188,7 +214,7 @@ export const registerAutoReview = (
   if (otherStage.length) next = register(next, otherStage.map(log => log.id));
   const group = [...waiting.filter(log => stageOf(log) === stageOf(incoming)), incoming];
   const askIds = new Set(group.map(log => log.id));
-  if (cut || autoReviewFilled(group, goal)) {
+  if (cut || autoReviewFilled(group, goal, next)) {
     // 17일: 학습량 입력에서 이 묶음의 난도를 이미 골랐으면 다시 묻지 않는다
     if (incoming0.autoReviewChosenGrade) return register(next, group.map(log => log.id));
     return register(next, group.map(log => log.id)).map(log => (askIds.has(log.id) ? { ...log, autoReviewAsk: true } : log));
@@ -250,7 +276,7 @@ export const flushFilledAutoGroups = (
   const stages = [...new Set(waiting.map(stageOf))];
   return stages.reduce((current, stage) => {
     const group = waiting.filter(log => stageOf(log) === stage);
-    if (!autoReviewFilled(group, goal)) return current;
+    if (!autoReviewFilled(group, goal, current)) return current;
     const ids = group.map(log => log.id);
     return registerAutoGroup(beforeRegister(current, ids), ids, Math.max(...group.map(endMs)));
   }, logs);

@@ -53,7 +53,12 @@ export interface Subject {
   autoReviewRegister?: boolean;
   /** 자동 복습 하나에 모을 공부 시간(시간, 4일). 없으면 1시간, 0이면 저장할 때마다 */
   autoReviewHours?: number;
-  /** 12월 20일 "모을 공부시간 페이지로도": 자동 복습 하나에 모을 양을 시간(기본)으로 셀지 페이지로 셀지 */
+  /**
+   * 12월 21일 "자동복습 켜기에 두개만": 단원(단위)이 끝나면 그 묶음을 넣는다(unit) · 저장할 때마다 넣는다(always).
+   * 시간 · 페이지로 모으던 예전 설정(autoReviewHours · autoReviewBy · autoReviewPages)은 쓰지 않고, 불러올 때 always로 옮긴다
+   */
+  autoReviewMode?: 'unit' | 'always';
+  /** (예전) 12월 20일 "모을 공부시간 페이지로도": 자동 복습 하나에 모을 양을 시간(기본)으로 셀지 페이지로 셀지 */
   autoReviewBy?: 'hours' | 'pages';
   /** 자동 복습 하나에 모을 페이지 수(autoReviewBy가 pages일 때). 없으면 10, 0이면 저장할 때마다 */
   autoReviewPages?: number;
