@@ -209,7 +209,9 @@ export const registerAutoReview = (
   const simplified = simplifyAutoLog(logs, logId);
   let next = simplified.logs;
   const incoming = next.find(log => log.id === simplified.id)!;
-  const waiting = next.filter(log => log.id !== incoming.id && log.subjectId === incoming.subjectId && log.unitReviewPending && log.autoReviewWaiting);
+  // 12월 21일 "단위가 있어도 복습을 넣으면 지금까지 한 것들이 들어가게": 넣을 때는 자동 복습을 켜기 전에 저장한 대기 기록까지 기다리는 기록을 모두 넣는다.
+  // 아직 끝까지 풀지 않은 "이어서 풀기" 기록만 빼 둔다(끝까지 풀어 저장할 때 함께 들어간다)
+  const waiting = next.filter(log => log.id !== incoming.id && log.subjectId === incoming.subjectId && log.unitReviewPending && !log.continueLater && isStudyLog(log));
   const otherStage = waiting.filter(log => stageOf(log) !== stageOf(incoming));
   if (otherStage.length) next = register(next, otherStage.map(log => log.id));
   const group = [...waiting.filter(log => stageOf(log) === stageOf(incoming)), incoming];
@@ -272,7 +274,10 @@ export const flushFilledAutoGroups = (
   beforeRegister: (logs: StudyLog[], ids: string[]) => StudyLog[] = current => current,
   exceptId?: string
 ): StudyLog[] => {
-  const waiting = logs.filter(log => log.id !== exceptId && log.subjectId === subjectId && log.unitReviewPending && log.autoReviewWaiting);
+  // 12월 21일: 켜기 전에 저장한 대기 기록도 함께(이어서 풀기 기록만 뺀다). 자동 복습 기록이 하나도 없으면 건드리지 않는다(넣을 때가 아니다)
+  const waiting = logs.filter(log => log.id !== exceptId && log.subjectId === subjectId && log.unitReviewPending && !log.continueLater && isStudyLog(log)
+    && !log.autoReviewQueued && !log.autoReviewCut);
+  if (!waiting.some(log => log.autoReviewWaiting)) return logs;
   const stages = [...new Set(waiting.map(stageOf))];
   return stages.reduce((current, stage) => {
     const group = waiting.filter(log => stageOf(log) === stage);

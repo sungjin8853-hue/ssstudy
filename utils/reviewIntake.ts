@@ -45,7 +45,8 @@ const sum = (logs: readonly StudyLog[], pick: (log: StudyLog) => number) => logs
 export const reviewIntakeInfo = (subject: Subject, logs: readonly StudyLog[], draft: StudyLog, finished: boolean, nowMs: number): ReviewIntakeInfo => {
   const all = [...logs.filter(log => log.id !== draft.id), draft];
   if (subject.autoReviewRegister) {
-    const waiting = logs.filter(log => log.id !== draft.id && log.subjectId === subject.id && log.unitReviewPending && log.autoReviewWaiting && stageOf(log) === stageOf(draft));
+    // 12월 21일: 넣을 때는 기다리는 기록을 모두(켜기 전에 저장한 것도) 넣는다
+    const waiting = logs.filter(log => log.id !== draft.id && log.subjectId === subject.id && log.unitReviewPending && !log.reviewParentSubjectId && !log.isRepeatReview && stageOf(log) === stageOf(draft));
     const members = [...waiting, draft];
     const minutes = sum(members, log => log.timeSpentMinutes);
     const hours = autoReviewHoursOf(subject);

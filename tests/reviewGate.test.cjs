@@ -12125,8 +12125,9 @@ test('8일 · 10일 · 13일: 자동 복습은 묶음을 넣을 때 난도를 �
   assert.ok(logs.every(log => log.feedbackGrade === 'easy' && log.autoReviewChosenGrade === 'easy' && !log.autoReviewAsk));
   assert.ok(Date.parse(logs.find(log => log.id === 'a').nextReviewDate) > Date.parse(before));
   // 9일: 켜기 전에 저장한 대기 기록(모으는 기록이 아님)은 새로 저장해도 넣지 않고 남긴다
+  // → 12월 21일 "단위가 있어도 복습을 넣으면 지금까지 한 것들이 들어가게": 넣을 때 함께 넣는다
   const earlier = registerAutoReview([pending('o', '2026-11-06T04:30:00.000Z', 90, 1, 1, { autoReviewQueued: undefined }), pending('n', '2026-11-06T05:00:00.000Z', 70, 2, 2)], 'n', 1);
-  assert.deepEqual(earlier.map(log => [log.id, Boolean(log.unitReviewPending), Boolean(log.autoReviewRegistered)]), [['o', true, false], ['n', false, true]]);
+  assert.deepEqual(earlier.map(log => [log.id, Boolean(log.unitReviewPending), Boolean(log.autoReviewRegistered)]), [['o', false, true], ['n', false, true]]);
   const app = fs.readFileSync(path.join(__dirname, '..', 'App.tsx'), 'utf8');
   assert.ok(app.includes('flushFilledAutoGroups(next, subject.id, autoReviewGoalFor(subject)') && !app.includes('autoReviewWaiting: undefined } : log'), '10일: the collecting records are filled again, not cleared');
   const summary = fs.readFileSync(path.resolve(__dirname, '../components/TodaySummary.tsx'), 'utf8');
@@ -13527,4 +13528,30 @@ test('12월 20일: 학습량 입력의 "저장 완료" 옆 "복습 넣기" — �
   assert.ok(!logger.includes("{ ...created0, autoReviewCut: true }"), '자동 복습 묶음을 이 단추로 넣지 않는다');
   assert.ok(logger.includes(": sendNow && intakeInfo?.kind === 'manual' ? { kind: 'register', grade: intakeGrade ?? intakeInfo.feedback.recommended }"));
   assert.ok(logger.includes('<button onClick={() => handleFinalSave()}') && logger.includes('data-testid="save-to-review" onClick={() => handleFinalSave(true)}'), '저장 완료는 이벤트를 넘기지 않는다');
+});
+
+test('12월 21일: 자동 복습으로 넣을 때는 단위와 상관없이 지금까지 기다리던 기록을 모두 넣는다(이어서 풀기 중인 것만 빼고)', () => {
+  const { registerAutoReview, flushFilledAutoGroups, autoReviewGoalFor } = loadSource('utils/autoReview.ts');
+  const { reviewIntakeInfo } = loadSource('utils/reviewIntake.ts');
+  const subject = { id: 's', name: '생물', startPage: 1, totalPages: 40, completedPages: 0, pageLabel: 'P', autoReviewRegister: true, autoReviewMode: 'unit',
+    chapters: [{ startPage: 1, endPage: 10 }, { startPage: 11, endPage: 20 }] };
+  const pending = (id, end, start, endPage, extra = {}) => ({ id, subjectId: 's', subjectStageId: 's', timestamp: end, timeSpentMinutes: 30, pagesRead: endPage - start + 1,
+    startPage: start, endPage, pageCountIsExplicit: true, unitReviewPending: true, isCondensed: true, reviewEnabled: false, ...extra });
+  // 켜기 전 대기 기록(단원 1 일부) + 모으던 기록 + 이어서 풀기 중인 기록, 이번 저장으로 단원 1이 끝난다
+  const logs = [
+    pending('old', '2026-11-01T01:00:00.000Z', 1, 3),
+    pending('w', '2026-11-02T01:00:00.000Z', 4, 6, { autoReviewWaiting: true }),
+    pending('c', '2026-11-03T01:00:00.000Z', 7, 7, { autoReviewWaiting: true, continueLater: true }),
+    pending('n', '2026-11-04T01:00:00.000Z', 8, 12, { autoReviewQueued: true })
+  ];
+  const out = registerAutoReview(logs, 'n', autoReviewGoalFor(subject));
+  assert.deepEqual(out.map(log => [log.id, Boolean(log.autoReviewRegistered)]), [['old', true], ['w', true], ['c', false], ['n', true]]);
+  assert.equal(new Set(out.filter(log => log.autoReviewRegistered).map(log => log.reviewRegisteredAt)).size, 1, '한 묶음');
+  // 저장 화면 안내도 같은 수
+  const draft = { ...logs[3], id: '__intake_draft__', autoReviewQueued: undefined };
+  const info = reviewIntakeInfo(subject, logs.slice(0, 2), draft, false, Date.parse('2026-11-04T02:00:00.000Z'));
+  assert.ok(info.willRegister && info.feedback.count === 3);
+  // 모으는 기록이 없으면(켜기만 했을 때) 설정을 바꿔도 바로 넣지 않는다(다음 저장 때 함께)
+  const onlyOld = [pending('old', '2026-11-01T01:00:00.000Z', 1, 10)];
+  assert.equal(flushFilledAutoGroups(onlyOld, 's', { by: 'always' }), onlyOld);
 });
